@@ -1,0 +1,27 @@
+apps/server/tests/accounts.test.ts
+  s_542a552bb94b01::t_83799c1ddf24f2 5,150-222
+  s_542a552bb94b01::t_3bce60a38dd1dd 223
+apps/server/src/auth/accounts.ts
+  s_542a552bb94b01::t_7db09e7b92dcf8 171-205
+apps/server/src/scripts/accounts.ts
+  s_542a552bb94b01::t_83799c1ddf24f2 6,26-27,120-132
+  s_542a552bb94b01::t_c58d643c067fbf 133-134
+docs/DEPLOYMENT.md
+  s_542a552bb94b01::t_92d2c2fa90f43c 64-66
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.24",
+  "base_commit_sha": "c627c587ba898ff456a7298247818cd906c3268f",
+  "prompts": {},
+  "sessions": {
+    "s_542a552bb94b01": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "bf63d9af-9564-467f-8a2c-a726c1a9903a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sachin Choudhary <sachinchoudharyxyz9@gmail.com>"
+    }
+  }
+}
