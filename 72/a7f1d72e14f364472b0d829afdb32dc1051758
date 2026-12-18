@@ -1,0 +1,19 @@
+docs/DEPLOYMENT.md
+  s_542a552bb94b01::t_b01231db0f6316 61-62
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.24",
+  "base_commit_sha": "72a7f1d72e14f364472b0d829afdb32dc1051758",
+  "prompts": {},
+  "sessions": {
+    "s_542a552bb94b01": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "bf63d9af-9564-467f-8a2c-a726c1a9903a",
+        "model": "unknown"
+      },
+      "human_author": "Sachin Choudhary <sachinchoudharyxyz9@gmail.com>"
+    }
+  }
+}
