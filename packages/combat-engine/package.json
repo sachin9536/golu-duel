@@ -1,0 +1,19 @@
+{
+  "name": "@golu/combat-engine",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Pure, deterministic Golu Duel combat rules. No UI, network or database dependencies.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "@golu/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "simulate": "node --conditions=@golu/source --import tsx scripts/simulate.ts"
+  }
+}

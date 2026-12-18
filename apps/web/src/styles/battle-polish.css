@@ -1,0 +1,454 @@
+/*
+ * Battle game-feel polish (round 2). Loaded after battle.css; same `.bt` scope.
+ * Arena is the screen: full-bleed sky behind the HUD, wizards scaled up, compact HUD,
+ * tools docked bottom-left, card-back slots, fixed-height info panel, ribbons on locked cards.
+ */
+.bt {
+  --dock-h: clamp(340px, 43dvh, 400px);
+}
+
+/* ------------------------------------------------------------ stage / arena */
+.bt .bt-stage {
+  background: linear-gradient(180deg, #0d0722 0%, #1b1035 30%, #2a1560 62%, #3a2480 100%);
+}
+.bt .bt-stage .arena__canvas {
+  display: block;
+  overflow: hidden;
+}
+.bt .arena__host {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  transform: translateX(-50%);
+  -webkit-mask-image:
+    linear-gradient(180deg, transparent 0, #000 16%),
+    linear-gradient(90deg, transparent 0, #000 4%, #000 96%, transparent 100%);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    linear-gradient(180deg, transparent 0, #000 16%),
+    linear-gradient(90deg, transparent 0, #000 4%, #000 96%, transparent 100%);
+  mask-composite: intersect;
+}
+.bt .arena__host canvas {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+  max-width: none;
+  max-height: none;
+  margin: 0 !important;
+}
+
+/* ------------------------------------------------------------------ HUD */
+.bt .bt-round {
+  width: 52px;
+  height: 52px;
+}
+.bt .bt-round__label {
+  font-size: 10px;
+  -webkit-text-stroke: 0;
+}
+.bt .bt-center {
+  width: 52px;
+}
+.bt .bt-fighter__lock {
+  font-size: 11px;
+}
+.bt .bt-fighter__you {
+  font-size: 11px;
+}
+.bt .bt-fighter__sub {
+  font-size: 12px;
+}
+.bt .bar--charge .bar__name,
+.bt .bar--charge .bar__nums {
+  font-size: 11px;
+}
+.bt .bt-mana__num {
+  font-size: 13px;
+}
+/* ultimate: thin bar, label only once it is ready (value stays in the DOM for tests/readers) */
+.bt .bar--charge .bar__track-bar {
+  height: 8px;
+  border-width: 2px;
+}
+.bt .bar--charge:not(.is-ready) .bar__label {
+  opacity: 0;
+}
+.bt .bar--charge.is-ready .bar__track-bar {
+  height: 18px;
+}
+.bt .bar--hp .bar__track-bar {
+  height: 22px;
+}
+@media (max-width: 559px) {
+  /* crystal + "5/10" instead of ten gems */
+  .bt .bt-mana__gems {
+    display: none;
+  }
+  .bt .bt-mana {
+    gap: 0;
+  }
+  .bt .bt-mana__num {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    font-size: 14px;
+  }
+  .bt .bt-mana__num::before {
+    content: '';
+    width: 13px;
+    height: 15px;
+    clip-path: polygon(50% 0, 100% 38%, 50% 100%, 0 38%);
+    background: linear-gradient(135deg, #e5faff, #5fe3ff 40%, #2f7ce0);
+  }
+  .bt .bt-fighter--opp .bt-mana__num {
+    flex-direction: row-reverse;
+  }
+  /* "Choosing..." becomes a pulsing dot beside the name */
+  .bt .bt-fighter__lock {
+    width: 12px;
+    height: 12px;
+    padding: 0;
+    border-radius: 50%;
+    font-size: 0;
+    line-height: 0;
+    overflow: hidden;
+    background: var(--bt-gold);
+    animation: bt-dot 1s ease-in-out infinite;
+  }
+  .bt .bt-fighter__lock.is-locked {
+    background: var(--bt-emerald);
+    animation: none;
+  }
+}
+@keyframes bt-dot {
+  50% {
+    transform: scale(1.5);
+    opacity: 0.6;
+  }
+}
+
+/* --------------------------------------------------- tools: docked bottom-left */
+.bt .bt-tools {
+  position: absolute;
+  z-index: 7;
+  left: calc(var(--safe-l, 0px) + 10px);
+  bottom: 10px;
+  margin: 0;
+  flex-direction: row;
+  gap: 8px;
+  pointer-events: auto;
+}
+.bt .bt-more {
+  position: relative;
+}
+.bt .bt-tool--more {
+  background: radial-gradient(circle at 35% 28%, #d9d2ee, #8a82a8 50%, #4a4468);
+  font-size: 26px;
+  padding-bottom: 6px;
+}
+.bt .bt-more__pop {
+  position: absolute;
+  left: 0;
+  bottom: 58px;
+  animation: bt-pop-in 0.25s var(--bt-pop);
+}
+@media (max-height: 420px) {
+  .bt .bt-tool {
+    width: 48px;
+    height: 48px;
+  }
+}
+
+/* rotate hint: a small pill that auto-hides */
+.bt .rotate-hint {
+  left: auto;
+  right: 8px;
+  bottom: 14px;
+  max-width: calc(100% - 200px);
+  font-size: 11px;
+  padding: 2px 4px 2px 10px;
+}
+
+/* --------------------------------------------------------- card-back slots */
+.bt .bt-slots {
+  top: calc(var(--safe-t, 0px) + 96px);
+}
+.bt .bt-slot__empty {
+  width: 48px;
+  height: 66px;
+  border: 3px solid var(--bt-night);
+  border-radius: 10px;
+  background:
+    radial-gradient(circle at 50% 30%, rgba(143, 91, 255, 0.3), transparent 70%),
+    linear-gradient(180deg, #1d1040, #0d0622);
+  box-shadow:
+    0 0 0 2px var(--bt-gold),
+    0 4px 0 rgba(0, 0, 0, 0.45),
+    inset 0 0 10px rgba(0, 0, 0, 0.7);
+}
+.bt .bt-slot__sil {
+  width: 60%;
+  height: 66%;
+  border-radius: 6px;
+  background: rgba(143, 91, 255, 0.16);
+  box-shadow: inset 0 0 0 2px rgba(255, 201, 60, 0.35);
+}
+.bt .bt-slot__tag {
+  font-size: 11px;
+}
+.bt .bt-cardback {
+  width: 48px;
+  height: 66px;
+}
+.bt .bubbles {
+  padding-top: 46%;
+}
+
+/* ------------------------------------------------------------------ dock */
+.bt .bt-dock {
+  gap: 6px;
+}
+.bt .bt-dock__desc {
+  height: 64px;
+  min-height: 64px;
+  max-height: 64px;
+  overflow: hidden;
+  cursor: pointer;
+}
+.bt .bt-dock__desc-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+.bt .bt-dock__desc.is-expanded {
+  overflow-y: auto;
+}
+.bt .bt-dock__desc.is-expanded .bt-dock__desc-text {
+  display: block;
+  -webkit-line-clamp: unset;
+  line-clamp: unset;
+}
+.bt .bt-dock__desc-name {
+  font-size: 16px;
+}
+.bt .bt-dock__tabs {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  padding: 2px 2px 4px;
+}
+.bt .bt-dock__tray {
+  padding: 30px 16px 4px;
+  scroll-padding-inline: 16px;
+  scroll-snap-type: x proximity;
+}
+.bt .bt-dock__group {
+  scroll-snap-align: none;
+}
+.bt .spell {
+  width: 92px;
+  height: 128px;
+  scroll-snap-align: center;
+}
+.bt .spell.is-selected {
+  transform: translateY(-18px) scale(1.14);
+  filter: drop-shadow(0 0 16px var(--card)) drop-shadow(0 0 4px #fff);
+}
+.bt .spell__name {
+  font-size: 12px;
+}
+.bt .spell.is-unavailable .spell__art {
+  opacity: 0.4;
+}
+/* unavailable reason: a ribbon across the lower third, no rotation */
+.bt .spell__reason {
+  left: -3px;
+  right: -3px;
+  top: 34px;
+  bottom: auto;
+  padding: 2px 4px;
+  border-radius: 4px;
+  font-size: 11px;
+  line-height: 1.1;
+  transform: none;
+  background: linear-gradient(180deg, #ff5a86, #c4144a);
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+
+/* lock bar: never a dead slab */
+.bt .bt-lockin.is-idle {
+  min-height: 44px;
+  border-radius: 16px;
+  background: rgba(40, 24, 90, 0.7);
+  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.12);
+  border-color: rgba(10, 5, 24, 0.6);
+}
+.bt .bt-lockin.is-idle::before {
+  display: none;
+}
+.bt .bt-lockin.is-idle .bt-lockin__main {
+  font-size: 17px;
+  -webkit-text-stroke-width: 3px;
+  color: #b9a8e8;
+}
+.bt .bt-lockin.is-done {
+  min-height: 44px;
+  border-radius: 22px;
+}
+.bt .bt-lockin.is-done .bt-lockin__main {
+  font-size: 19px;
+}
+.bt .bt-lockin.is-done .bt-lockin__sub {
+  display: none;
+}
+
+/* short phones in portrait */
+@media (max-height: 700px) and (orientation: portrait) {
+  .bt {
+    --dock-h: 300px;
+  }
+  .bt .spell {
+    width: 80px;
+    height: 110px;
+  }
+  .bt .bt-dock__tray {
+    padding-top: 24px;
+  }
+}
+
+/* ---------------------------------------------------- landscape phones */
+@media (orientation: landscape) and (max-height: 640px) {
+  .bt .bt-fighter {
+    grid-template-columns: auto minmax(0, 1fr) minmax(0, 0.7fr);
+    grid-template-areas:
+      'medal id id'
+      'medal hp hp'
+      'medal mana ult'
+      'extras extras extras';
+    row-gap: 2px;
+    max-width: 300px;
+  }
+  .bt .bt-fighter--opp {
+    grid-template-columns: minmax(0, 0.7fr) minmax(0, 1fr) auto;
+    grid-template-areas:
+      'id id medal'
+      'hp hp medal'
+      'ult mana medal'
+      'extras extras extras';
+    justify-self: end;
+  }
+  .bt .bt-fighter__medal {
+    width: 48px;
+  }
+  .bt .bt-mana__gems {
+    display: none;
+  }
+  .bt .bt-mana__num {
+    display: inline-flex;
+    gap: 3px;
+    align-items: center;
+    font-size: 13px;
+  }
+  .bt .bt-mana__num::before {
+    content: '';
+    width: 11px;
+    height: 13px;
+    clip-path: polygon(50% 0, 100% 38%, 50% 100%, 0 100%, 0 38%);
+    background: linear-gradient(135deg, #e5faff, #5fe3ff 40%, #2f7ce0);
+  }
+  .bt .bar--hp .bar__track-bar {
+    height: 18px;
+  }
+  .bt .bt-fighter__sub {
+    display: none;
+  }
+  .bt .bt-slots {
+    top: calc(var(--safe-t, 0px) + 66px);
+  }
+  .bt .bt-round {
+    width: 46px;
+    height: 46px;
+  }
+  .bt .bt-round__n {
+    font-size: 22px;
+  }
+  .bt .bt-center {
+    width: 46px;
+  }
+  .bt .spell {
+    width: 84px;
+    height: 116px;
+  }
+  .bt .spell.is-selected {
+    transform: translateY(-5px) scale(1.07);
+  }
+  .bt .bt-dock__tray {
+    padding: 14px 8px 6px;
+  }
+}
+
+/* ------------------------------------------------------ desktop: bottom row */
+@media (min-width: 900px) and (min-height: 641px) {
+  .bt {
+    --dock-h: 322px;
+  }
+  .bt .bt-hud {
+    padding-left: calc(var(--safe-l, 0px) + 18px);
+    padding-right: calc(var(--safe-r, 0px) + 18px);
+    padding-top: calc(var(--safe-t, 0px) + 12px);
+  }
+  .bt .bt-fighter {
+    max-width: 440px;
+  }
+  .bt .bt-fighter--opp {
+    justify-self: end;
+  }
+  .bt .bt-fighter__medal {
+    width: 72px;
+  }
+  .bt .bt-slots {
+    top: calc(var(--safe-t, 0px) + 130px);
+    left: calc(var(--safe-l, 0px) + 18px);
+    right: calc(var(--safe-r, 0px) + 18px);
+  }
+  .bt .bt-dock {
+    grid-template-columns: minmax(0, 1fr) clamp(240px, 24vw, 320px);
+    grid-template-rows: auto auto minmax(0, 1fr);
+    grid-template-areas:
+      'desc lock'
+      'tabs lock'
+      'tray tray';
+    column-gap: 16px;
+    padding: 10px 24px calc(var(--safe-b, 0px) + 10px);
+  }
+  .bt .bt-dock__desc {
+    grid-area: desc;
+  }
+  .bt .bt-dock__tabs {
+    grid-area: tabs;
+  }
+  .bt .bt-dock__tray {
+    grid-area: tray;
+    padding: 26px 16px 10px;
+    justify-content: safe center;
+  }
+  .bt .bt-dock__lockbar {
+    grid-area: lock;
+    align-self: center;
+  }
+  .bt .bt-lockin {
+    min-height: 84px;
+  }
+  .bt .bt-lockin.is-idle,
+  .bt .bt-lockin.is-done {
+    min-height: 56px;
+  }
+  .bt .spell {
+    width: 100px;
+    height: 140px;
+  }
+}

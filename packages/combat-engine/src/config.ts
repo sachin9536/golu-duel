@@ -1,0 +1,488 @@
+/**
+ * Typed balance configuration. All numbers live here, not in the resolver.
+ * Values mirror docs/COMBAT_RULES.md §1, §5–§10 and §14.1.
+ */
+import type {
+  ActionCategory,
+  ActionGroup,
+  ActionId,
+  BilliOutcome,
+  CharacterId,
+  Element,
+  PassiveId,
+  ShieldSource,
+  StatusId,
+} from './types.js';
+
+export const RULES_VERSION = '2.0.0';
+
+export const LIMITS = {
+  maxHealth: 100,
+  startHealth: 100,
+  maxMana: 10,
+  startMana: 5,
+  manaRegenPerRound: 2,
+  maxShield: 30,
+  maxUltimateCharge: 100,
+  /** Ultimate charge: 1 per N points of health damage dealt/received (floor per round). */
+  chargeDamageDivisor: 2,
+} as const;
+
+export interface StatusApplication {
+  status: StatusId;
+  /** Number of rounds after the application round the status remains (expiresAfterRound = R + n). */
+  durationRounds: number;
+}
+
+export interface ActionConfig {
+  id: ActionId;
+  group: ActionGroup;
+  /** Public category used by prediction (§15.5). */
+  category: ActionCategory;
+  element: Element;
+  manaCost: number;
+  /** Ultimate charge spent when the action is used (ultimates). */
+  chargeCost: number;
+  /** Needs a full ultimate bar without spending it (fake_ultimate). Spending actions use chargeCost. */
+  requiresCharge: boolean;
+  cooldown: number;
+  /** Targets the opponent: a direct single-target attack (dodgeable). */
+  targetsOpponent: boolean;
+  counterable: boolean;
+  /** Spell Reflection may reflect it (counterable and not an ultimate). */
+  reflectable: boolean;
+  /** Dodge has no effect against it (Shadow Feint). */
+  ignoresDodge: boolean;
+  baseDamage: number;
+  /** Heal applied to the caster only if the attack resolves (not dodged/countered). */
+  healOnHit: number;
+  /** Unconditional self heal applied in step 8 (Titan's Bulwark). */
+  selfHeal: number;
+  /** Shield granted to the caster in defensive setup. */
+  shield: { amount: number; durationRounds: number; source: ShieldSource } | null;
+  appliesStatus: StatusApplication | null;
+  /** Flat bonus damage against a Soaked target; consumes Soaked. */
+  soakedBonus: number;
+  /** Removes the caster's own Burning (Water Surge). */
+  cleansesCasterBurning: boolean;
+  /** Mana stolen from the opponent if the attack resolves. */
+  manaSteal: number;
+  /** Signature actions belong to exactly one character. */
+  signatureOf: CharacterId | null;
+}
+
+const base = {
+  category: 'utility' as ActionCategory,
+  chargeCost: 0,
+  requiresCharge: false,
+  cooldown: 0,
+  targetsOpponent: false,
+  counterable: false,
+  reflectable: false,
+  ignoresDodge: false,
+  baseDamage: 0,
+  healOnHit: 0,
+  selfHeal: 0,
+  shield: null,
+  appliesStatus: null,
+  soakedBonus: 0,
+  cleansesCasterBurning: false,
+  manaSteal: 0,
+  signatureOf: null,
+} satisfies Partial<ActionConfig>;
+
+const attack = {
+  category: 'attack',
+  targetsOpponent: true,
+  counterable: true,
+  reflectable: true,
+} as const;
+const defence = { category: 'defence' } as const;
+const ultimateAttack = {
+  category: 'ultimate',
+  group: 'ultimate',
+  manaCost: 0,
+  chargeCost: 100,
+  targetsOpponent: true,
+  counterable: false,
+  reflectable: false,
+} as const;
+
+/** Burning: ticks at the end of the next two rounds (expiresAfterRound = R + 2). */
+const BURNING: StatusApplication = { status: 'burning', durationRounds: 2 };
+const SOAKED: StatusApplication = { status: 'soaked', durationRounds: 1 };
+const FROZEN: StatusApplication = { status: 'frozen', durationRounds: 1 };
+const CURSED: StatusApplication = { status: 'cursed', durationRounds: 2 };
+
+export const ACTIONS: Readonly<Record<ActionId, ActionConfig>> = {
+  fireball: {
+    ...base,
+    ...attack,
+    id: 'fireball',
+    group: 'spell',
+    element: 'fire',
+    manaCost: 2,
+    baseDamage: 18,
+    appliesStatus: BURNING,
+  },
+  water_surge: {
+    ...base,
+    ...attack,
+    id: 'water_surge',
+    group: 'spell',
+    element: 'water',
+    manaCost: 2,
+    baseDamage: 12,
+    appliesStatus: SOAKED,
+    cleansesCasterBurning: true,
+  },
+  ice_shard: {
+    ...base,
+    ...attack,
+    id: 'ice_shard',
+    group: 'spell',
+    element: 'ice',
+    manaCost: 2,
+    baseDamage: 14,
+    appliesStatus: FROZEN,
+  },
+  lightning_bolt: {
+    ...base,
+    ...attack,
+    id: 'lightning_bolt',
+    group: 'spell',
+    element: 'lightning',
+    manaCost: 3,
+    baseDamage: 20,
+    soakedBonus: 5,
+  },
+  shadow_drain: {
+    ...base,
+    ...attack,
+    id: 'shadow_drain',
+    group: 'spell',
+    element: 'shadow',
+    manaCost: 3,
+    baseDamage: 12,
+    healOnHit: 5,
+  },
+  stone_wall: {
+    ...base,
+    ...defence,
+    id: 'stone_wall',
+    group: 'defence',
+    element: 'earth',
+    manaCost: 2,
+    cooldown: 1,
+    shield: { amount: 16, durationRounds: 1, source: 'stone_wall' },
+  },
+  dodge: { ...base, ...defence, id: 'dodge', group: 'defence', element: 'none', manaCost: 2 },
+  counterspell: {
+    ...base,
+    ...defence,
+    id: 'counterspell',
+    group: 'defence',
+    element: 'none',
+    manaCost: 3,
+  },
+  flame_burst: {
+    ...base,
+    ...attack,
+    id: 'flame_burst',
+    group: 'signature',
+    element: 'fire',
+    manaCost: 4,
+    cooldown: 2,
+    baseDamage: 20,
+    appliesStatus: BURNING,
+    signatureOf: 'pyromancer',
+  },
+  frost_prison: {
+    ...base,
+    ...attack,
+    id: 'frost_prison',
+    group: 'signature',
+    element: 'ice',
+    manaCost: 3,
+    cooldown: 2,
+    baseDamage: 10,
+    appliesStatus: FROZEN,
+    signatureOf: 'frost_witch',
+  },
+  chain_spark: {
+    ...base,
+    ...attack,
+    id: 'chain_spark',
+    group: 'signature',
+    element: 'lightning',
+    manaCost: 4,
+    cooldown: 3,
+    baseDamage: 20,
+    soakedBonus: 5,
+    signatureOf: 'stormcaller',
+  },
+  soul_siphon: {
+    ...base,
+    ...attack,
+    id: 'soul_siphon',
+    group: 'signature',
+    element: 'shadow',
+    manaCost: 4,
+    cooldown: 3,
+    baseDamage: 16,
+    healOnHit: 6,
+    signatureOf: 'necromancer',
+  },
+  mountain_guard: {
+    ...base,
+    ...defence,
+    id: 'mountain_guard',
+    group: 'signature',
+    element: 'earth',
+    manaCost: 3,
+    cooldown: 3,
+    shield: { amount: 20, durationRounds: 1, source: 'mountain_guard' },
+    signatureOf: 'earth_guardian',
+  },
+  shadow_curse: {
+    ...base,
+    ...attack,
+    id: 'shadow_curse',
+    group: 'signature',
+    element: 'shadow',
+    manaCost: 3,
+    cooldown: 2,
+    baseDamage: 8,
+    appliesStatus: CURSED,
+    signatureOf: 'shadow_mage',
+  },
+  lallu_defence: {
+    ...base,
+    ...defence,
+    id: 'lallu_defence',
+    group: 'golu_special',
+    element: 'earth',
+    manaCost: 3,
+    cooldown: 3,
+    shield: { amount: 25, durationRounds: 1, source: 'lallu_defence' },
+  },
+  billi_summon: {
+    ...base,
+    id: 'billi_summon',
+    group: 'golu_special',
+    element: 'none',
+    manaCost: 3,
+    cooldown: 4,
+  },
+  khushi_steal: {
+    ...base,
+    ...attack,
+    id: 'khushi_steal',
+    group: 'golu_special',
+    element: 'none',
+    manaCost: 2,
+    cooldown: 3,
+    baseDamage: 6,
+    manaSteal: 2,
+  },
+  banka_yadav: {
+    ...base,
+    ...ultimateAttack,
+    id: 'banka_yadav',
+    element: 'none',
+    baseDamage: 36,
+  },
+  decoy_spell: {
+    ...base,
+    id: 'decoy_spell',
+    group: 'bluff',
+    element: 'none',
+    manaCost: 1,
+    cooldown: 2,
+  },
+  fake_ultimate: {
+    ...base,
+    id: 'fake_ultimate',
+    category: 'ultimate',
+    group: 'bluff',
+    element: 'none',
+    manaCost: 1,
+    cooldown: 3,
+    requiresCharge: true,
+  },
+  spell_reflection: {
+    ...base,
+    ...defence,
+    id: 'spell_reflection',
+    group: 'bluff',
+    element: 'none',
+    manaCost: 3,
+    cooldown: 3,
+  },
+  inferno: {
+    ...base,
+    ...ultimateAttack,
+    id: 'inferno',
+    element: 'fire',
+    baseDamage: 28,
+    appliesStatus: BURNING,
+    signatureOf: 'pyromancer',
+  },
+  absolute_zero: {
+    ...base,
+    ...ultimateAttack,
+    id: 'absolute_zero',
+    element: 'ice',
+    baseDamage: 22,
+    appliesStatus: FROZEN,
+    signatureOf: 'frost_witch',
+  },
+  thunder_god: {
+    ...base,
+    ...ultimateAttack,
+    id: 'thunder_god',
+    element: 'lightning',
+    baseDamage: 30,
+    soakedBonus: 8,
+    signatureOf: 'stormcaller',
+  },
+  deaths_embrace: {
+    ...base,
+    ...ultimateAttack,
+    id: 'deaths_embrace',
+    element: 'shadow',
+    baseDamage: 24,
+    healOnHit: 12,
+    signatureOf: 'necromancer',
+  },
+  titans_bulwark: {
+    ...base,
+    id: 'titans_bulwark',
+    category: 'ultimate',
+    group: 'ultimate',
+    element: 'earth',
+    manaCost: 0,
+    chargeCost: 100,
+    selfHeal: 10,
+    shield: { amount: 26, durationRounds: 1, source: 'titans_bulwark' },
+    signatureOf: 'earth_guardian',
+  },
+  shadow_feint: {
+    ...base,
+    ...ultimateAttack,
+    id: 'shadow_feint',
+    element: 'shadow',
+    baseDamage: 24,
+    ignoresDodge: true,
+    appliesStatus: CURSED,
+    signatureOf: 'shadow_mage',
+  },
+};
+
+/**
+ * Shield "for 2 rounds" means active in the cast round R and R+1: expiresAfterRound = R + durationRounds
+ * where durationRounds = 1 (see COMBAT_RULES §14.3).
+ */
+
+export interface CharacterConfig {
+  id: CharacterId;
+  signature: ActionId;
+  /** Character ultimate (costs 100 charge, §15.4). */
+  ultimate: ActionId;
+  passive: PassiveId;
+}
+
+export const CHARACTERS: Readonly<Record<CharacterId, CharacterConfig>> = {
+  pyromancer: {
+    id: 'pyromancer',
+    signature: 'flame_burst',
+    ultimate: 'inferno',
+    passive: 'rising_flames',
+  },
+  frost_witch: {
+    id: 'frost_witch',
+    signature: 'frost_prison',
+    ultimate: 'absolute_zero',
+    passive: 'frozen_focus',
+  },
+  stormcaller: {
+    id: 'stormcaller',
+    signature: 'chain_spark',
+    ultimate: 'thunder_god',
+    passive: 'charged_energy',
+  },
+  necromancer: {
+    id: 'necromancer',
+    signature: 'soul_siphon',
+    ultimate: 'deaths_embrace',
+    passive: 'soul_harvest',
+  },
+  earth_guardian: {
+    id: 'earth_guardian',
+    signature: 'mountain_guard',
+    ultimate: 'titans_bulwark',
+    passive: 'unbreakable',
+  },
+  shadow_mage: {
+    id: 'shadow_mage',
+    signature: 'shadow_curse',
+    ultimate: 'shadow_feint',
+    passive: 'elusive_presence',
+  },
+};
+
+/** Passive numbers (COMBAT_RULES §15.3). */
+export const PASSIVES = {
+  rising_flames: { maxHeat: 2, damagePerHeat: 1 },
+  frozen_focus: { extraFrozenRounds: 1, bonusVsFrozen: 3 },
+  charged_energy: { maxCharge: 3, bonusAtFullCharge: 6 },
+  soul_harvest: { maxSouls: 3, damageThreshold: 10, healPerSoul: 1 },
+  unbreakable: {
+    stoneWallShield: 18,
+    healthThreshold: 30,
+    emergencyShield: 6,
+    emergencyShieldDurationRounds: 1,
+  },
+  elusive_presence: { dodgeRefund: 1, attackBonus: 4 },
+} as const;
+
+/** Prediction numbers (COMBAT_RULES §15.5). */
+export const PREDICTION = {
+  surcharge: 1,
+  manaReward: 2,
+  chargeReward: 10,
+  /** After a wrong/foiled guess prediction is unavailable for this many rounds. */
+  lockoutRounds: 1,
+} as const;
+
+/** Bluff numbers (COMBAT_RULES §15.6). */
+export const BLUFFS = {
+  decoyShield: 8,
+  decoyShieldDurationRounds: 1,
+  fakeUltimateDrain: 2,
+  fakeUltimateGain: 2,
+  reflectionFraction: 0.5,
+} as const;
+
+export const INTERACTIONS = {
+  /** Fireball against a Frozen target: +25% and removes Frozen. */
+  fireballFrozenPercent: 0.25,
+  /** Cursed halves the next heal. */
+  curseHealMultiplier: 0.5,
+  billiGuardReduction: 6,
+  burnTickDamage: 3,
+} as const;
+
+export interface BilliOutcomeConfig {
+  id: BilliOutcome;
+  heal: number;
+  shield: { amount: number; durationRounds: number } | null;
+  setsGuard: boolean;
+}
+
+/** Order matters: the random source indexes this list. */
+export const BILLI_OUTCOME_TABLE: readonly BilliOutcomeConfig[] = [
+  { id: 'heal_8', heal: 8, shield: null, setsGuard: false },
+  { id: 'shield_10', heal: 0, shield: { amount: 10, durationRounds: 1 }, setsGuard: false },
+  { id: 'reduce_next_attack_6', heal: 0, shield: null, setsGuard: true },
+];

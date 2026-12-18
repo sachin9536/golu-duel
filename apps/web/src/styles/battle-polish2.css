@@ -1,0 +1,387 @@
+/*
+ * Battle round-3 polish: readable HUD, tools in the dock, slots beside the wizards,
+ * locked-card treatment, tidy landscape + over-state dock. Loaded after battle-polish.css.
+ */
+
+/* ------------------------------------------------------------------ HUD */
+.bt .bt-fighter {
+  column-gap: 12px;
+}
+.bt .bt-fighter__medal {
+  width: clamp(54px, 14.5vw, 66px);
+}
+.bt .bt-fighter__shield,
+.bt .bt-fighter--opp .bt-fighter__shield {
+  left: auto;
+  right: -5px;
+  bottom: -9px;
+  width: 26px;
+  height: 29px;
+}
+.bt .bt-fighter__shield-n {
+  font-size: 13px;
+}
+.bt .bar--hp .bar__track-bar {
+  height: 20px;
+}
+.bt .bar--hp .bar__label {
+  padding: 0 8px 0 6px;
+  -webkit-text-stroke: 2px var(--bt-night);
+}
+.bt .bt-fighter--opp .bar--hp .bar__label {
+  padding: 0 6px 0 8px;
+}
+.bt .bar--hp .bar__value {
+  font-size: 14px;
+}
+.bt .bar--hp .bar__max {
+  font-size: 12px;
+  opacity: 0.85;
+}
+.bt .bar__heart {
+  display: block;
+  width: 16px;
+  height: 15px;
+  fill: #ff5a7a;
+  stroke: var(--bt-night);
+  stroke-width: 2.4;
+  paint-order: stroke;
+  -webkit-text-stroke: 0;
+}
+.bt .bt-mana__num,
+.bt .bt-mana__max {
+  font-size: 13px;
+}
+.bt .bt-mana__num {
+  font-size: 14px;
+}
+.bt .bt-mana__max {
+  opacity: 0.85;
+}
+.bt .bar--charge .bar__name,
+.bt .bar--charge .bar__nums {
+  font-size: 12px;
+}
+@media (max-width: 559px) {
+  .bt .bt-fighter__lock {
+    width: auto;
+    height: auto;
+    padding: 1px 6px;
+    border-radius: 8px;
+    font-size: 12px;
+    line-height: 1.15;
+    overflow: visible;
+    background: rgba(20, 11, 46, 0.85);
+    animation: none;
+  }
+  .bt .bt-fighter__lock.is-locked {
+    background: var(--bt-emerald);
+    animation: bt-pop-in 0.45s var(--bt-pop);
+  }
+}
+
+/* --------------------------------------------------------------- tools */
+.bt .bt-dock__tools {
+  grid-area: tools;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  position: relative;
+  z-index: 4;
+}
+.bt .bt-dock__tools .bt-tool,
+.bt .bt-dock__tools .bt-tool--taunt,
+.bt .bt-dock__tools .bt-tool--flag,
+.bt .bt-dock__tools .bt-tool--more {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #4a2c9c, #31195f);
+  box-shadow: 0 3px 0 #0a0518;
+  font-size: 22px;
+  padding: 0 0 2px;
+}
+.bt .bt-dock__tools .bt-tool:active {
+  box-shadow: 0 0 0 #0a0518;
+}
+.bt .bt-dock__tools .bt-tool.is-used {
+  background: linear-gradient(180deg, #2fae77, #14804f);
+}
+.bt .bt-dock__tools .bt-more__pop {
+  bottom: 56px;
+}
+
+/* ------------------------------------------------------------ dock grid */
+.bt .bt-dock {
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    'desc desc'
+    'tabs tabs'
+    'tray tray'
+    'tools lock';
+  column-gap: 8px;
+}
+.bt .bt-dock__desc {
+  grid-area: desc;
+}
+.bt .bt-dock__tabs {
+  grid-area: tabs;
+  padding-right: 28px;
+  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 26px), transparent);
+  mask-image: linear-gradient(90deg, #000 calc(100% - 26px), transparent);
+}
+.bt .bt-dock__tray {
+  grid-area: tray;
+  padding-right: 30px;
+  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 24px), transparent);
+  mask-image: linear-gradient(90deg, #000 calc(100% - 24px), transparent);
+}
+.bt .bt-dock__lockbar {
+  grid-area: lock;
+  min-width: 0;
+}
+.bt .bt-dock__reason {
+  margin: 2px 0 0;
+  font-size: 12px;
+  font-weight: 900;
+  color: #ff9bb4;
+}
+.bt .bt-dock__desc.is-expanded .bt-dock__reason,
+.bt .bt-dock__desc .bt-dock__reason {
+  display: block;
+}
+
+/* match over: just the info bar + the button */
+.bt[data-phase='finished'] {
+  --dock-h: auto;
+}
+.bt[data-phase='finished'] .bt-dock__tabs,
+.bt[data-phase='finished'] .bt-dock__tray {
+  display: none;
+}
+.bt[data-phase='finished'] .bt-dock {
+  grid-template-rows: auto auto;
+  grid-template-areas:
+    'desc desc'
+    'tools lock';
+}
+
+/* ------------------------------------------------------ slots by wizards */
+.bt .bt-slots {
+  top: 36%;
+  left: 0;
+  right: 0;
+  display: block;
+}
+.bt .bt-slot {
+  position: absolute;
+  top: 0;
+}
+.bt .bt-slot--own {
+  left: 29%;
+}
+.bt .bt-slot--opp {
+  right: 29%;
+}
+.bt .bt-slot__caption {
+  display: none;
+}
+@media (min-width: 900px) and (min-height: 641px) {
+  .bt .bt-slots {
+    top: 38%;
+    left: 0;
+    right: 0;
+  }
+  .bt .bt-slot--own {
+    left: 12%;
+  }
+  .bt .bt-slot--opp {
+    right: 12%;
+  }
+}
+@media (orientation: landscape) and (max-height: 640px) {
+  .bt .bt-slots {
+    top: 40%;
+  }
+  .bt .bt-slot--own {
+    left: 34%;
+  }
+  .bt .bt-slot--opp {
+    right: 34%;
+  }
+}
+
+/* rotate hint: small pill under the HUD, never over a platform */
+.bt .rotate-hint {
+  left: 50%;
+  right: auto;
+  bottom: auto;
+  top: calc(var(--safe-t, 0px) + 112px);
+  transform: translateX(-50%);
+  max-width: calc(100% - 24px);
+  white-space: nowrap;
+}
+
+/* ---------------------------------------------------------------- cards */
+.bt .spell__name {
+  font-size: 13px;
+}
+.bt .spell__gem {
+  top: 5px;
+  left: 5px;
+}
+.bt .spell__gem.has-ring::before {
+  content: '';
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
+  z-index: -1;
+  background: conic-gradient(#5fe3ff var(--p), rgba(0, 0, 0, 0.55) 0);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 2px));
+}
+.bt .spell__gem--ult.has-ring::before {
+  background: conic-gradient(#ff5fd0 var(--p), rgba(0, 0, 0, 0.55) 0);
+}
+.bt .spell.is-unavailable .spell__frame {
+  filter: grayscale(1) brightness(0.72);
+}
+.bt .spell.is-unavailable .spell__art {
+  opacity: 0.55;
+}
+.bt .spell__reason {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  padding: 0;
+  white-space: nowrap;
+}
+.bt .spell__lock {
+  position: absolute;
+  z-index: 2;
+  left: 0;
+  right: 0;
+  top: 14%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  pointer-events: none;
+}
+.bt .spell__lock svg {
+  width: 30px;
+  height: 30px;
+  fill: #e9e4f7;
+  stroke: var(--bt-night);
+  stroke-width: 1.6;
+  paint-order: stroke;
+  filter: drop-shadow(0 2px 0 rgba(0, 0, 0, 0.6));
+}
+.bt .spell__chip {
+  padding: 1px 7px;
+  border-radius: 10px;
+  background: rgba(10, 5, 24, 0.85);
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  font-family: var(--bt-display);
+  font-weight: 400;
+  font-size: 13px;
+  line-height: 1.2;
+  color: #fff;
+}
+
+/* ------------------------------------------------------------ landscape */
+@media (orientation: landscape) and (max-height: 640px) {
+  .bt .bt-dock {
+    row-gap: 6px;
+  }
+  .bt .bt-dock__group-title {
+    display: none;
+  }
+  .bt .bt-dock__cards {
+    gap: 8px;
+  }
+  .bt .bt-dock__tray {
+    gap: 8px;
+    padding: 12px 8px 6px;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  .bt .bt-dock__desc,
+  .bt .bt-dock__desc.has-card {
+    height: 44px;
+    min-height: 44px;
+    max-height: 44px;
+    padding-top: 2px;
+    padding-bottom: 2px;
+  }
+  .bt .bt-dock__desc-name {
+    font-size: 14px;
+  }
+  .bt .bt-dock__desc-text {
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
+    font-size: 12px;
+  }
+  .bt .bt-dock__tools {
+    gap: 4px;
+  }
+  .bt .bt-dock__tools .bt-tool {
+    width: 48px;
+    height: 48px;
+  }
+  .bt .bt-lockin.is-idle .bt-lockin__main,
+  .bt .bt-lockin__main {
+    font-size: 15px;
+  }
+  .bt .bt-lockin {
+    min-height: 48px;
+    padding-inline: 6px;
+  }
+  .bt .bt-lockin__main {
+    white-space: nowrap;
+    font-size: 14px;
+  }
+  .bt .bt-dock__tabs {
+    overflow-x: auto;
+  }
+  .bt[data-phase='finished'] .bt-dock {
+    align-content: end;
+  }
+}
+
+/* -------------------------------------------------------------- desktop */
+@media (min-width: 900px) and (min-height: 641px) {
+  .bt .bt-fighter {
+    max-width: 400px;
+  }
+  .bt .bt-fighter__medal {
+    width: 84px;
+  }
+  .bt .bt-dock {
+    grid-template-areas:
+      'desc lock'
+      'tabs tools'
+      'tray tray';
+    grid-template-columns: minmax(0, 1fr) clamp(240px, 24vw, 320px);
+  }
+  .bt .bt-dock__tools {
+    justify-content: center;
+  }
+  .bt .bt-dock__tabs,
+  .bt .bt-dock__tray {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  .bt[data-phase='finished'] .bt-dock {
+    grid-template-areas:
+      'desc lock'
+      'desc tools';
+  }
+}
+
+.bt[data-phase='finished'] .bt-fighter__lock {
+  display: none;
+}

@@ -1,0 +1,23 @@
+# Local development PostgreSQL. Data persists in the named volume `golu_duel_pgdata`.
+# Bound to 127.0.0.1 only; never exposed to the network.
+name: golu-duel
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: golu
+      POSTGRES_PASSWORD: golu_local_dev_only
+      POSTGRES_DB: golu_duel
+    ports:
+      - '127.0.0.1:${GOLU_DB_PORT:-5432}:5432'
+    volumes:
+      - golu_duel_pgdata:/var/lib/postgresql/data
+      - ./scripts/db-init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U golu -d golu_duel']
+      interval: 3s
+      timeout: 3s
+      retries: 20
+volumes:
+  golu_duel_pgdata:

@@ -1,0 +1,270 @@
+/* Game-feel polish for non-battle screens (round 2). Imported last in main.tsx. */
+
+/* ---------------------------------------------------------------- VS splash */
+.vs {
+  background: linear-gradient(115deg, #05020f 0%, #1a0d3d 50%, #05020f 100%);
+}
+.vs__side--left {
+  background:
+    linear-gradient(0deg, color-mix(in srgb, var(--char) 55%, #05020f) 0%, transparent 55%),
+    linear-gradient(90deg, #0a0418 40%, color-mix(in srgb, var(--char) 22%, #0a0418));
+}
+.vs__side--right {
+  background:
+    linear-gradient(0deg, color-mix(in srgb, var(--char) 55%, #05020f) 0%, transparent 55%),
+    linear-gradient(270deg, #0a0418 40%, color-mix(in srgb, var(--char) 22%, #0a0418));
+}
+.vs__art .character-art {
+  width: clamp(150px, 44vw, 340px);
+  max-height: 60dvh;
+  filter: drop-shadow(0 0 26px var(--char)) drop-shadow(0 6px 0 rgba(0, 0, 0, 0.5)) saturate(1.15);
+  opacity: 1;
+}
+.vs__name {
+  font-size: clamp(1.15rem, 5vw, 2.4rem);
+  -webkit-text-stroke: 7px var(--stroke-ink);
+}
+.vs__char {
+  font-size: clamp(0.95rem, 3.6vw, 1.3rem);
+  -webkit-text-stroke: 5px var(--stroke-ink);
+}
+.vs__vs {
+  font-size: clamp(4rem, 20vw, 8rem);
+}
+
+/* ------------------------------------------------------------- leaderboard */
+.podium__portrait {
+  display: block;
+  width: 72px;
+  height: 72px;
+  margin: 0 auto -4px;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 3px solid #1a0a33;
+  background: radial-gradient(circle at 50% 30%, rgba(255, 255, 255, 0.3), #1a0f40);
+  box-shadow: 0 0 0 2px #ffc93c;
+}
+.podium__portrait .character-art {
+  width: 130%;
+  height: auto;
+  margin: 6% 0 0 -15%;
+}
+.stats .stat--wide {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 1px;
+  padding: 5px 10px 6px;
+}
+.stats .stat--wide dt {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.stats .stat--wide dd {
+  text-align: left;
+  font-size: 1.05rem;
+  overflow-wrap: anywhere;
+}
+
+/* ------------------------------------------------------------------ settings */
+.segmented {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  padding: 4px;
+  border-radius: 999px;
+  border: 3px solid #0b0618;
+  background: linear-gradient(180deg, #170c38, #261455);
+  box-shadow: inset 0 4px 8px rgba(0, 0, 0, 0.6);
+}
+.segmented__opt {
+  min-height: 48px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #cdbdf2;
+  font-family: var(--font-display);
+  font-size: 1.05rem;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  transition:
+    background 0.2s,
+    transform 0.15s var(--ease-pop);
+}
+.segmented__opt:active {
+  transform: scale(0.95);
+}
+.segmented__opt.is-on {
+  color: #2a1000;
+  background: linear-gradient(180deg, #ffe48a, #ffc93c 50%, #e08a00);
+  box-shadow:
+    0 3px 0 #8a4a00,
+    inset 0 2px 0 rgba(255, 255, 255, 0.6);
+}
+.segmented__opt:focus-visible {
+  outline: 3px solid var(--c-focus);
+  outline-offset: 2px;
+}
+.toggle--sound {
+  min-height: 64px;
+}
+.toggle--sound .check__lever {
+  width: 84px;
+  height: 44px;
+}
+.toggle--sound .check__lever::after {
+  width: 34px;
+  height: 34px;
+  top: 1px;
+}
+.toggle--sound input:checked + .check__lever::after {
+  transform: translateX(40px);
+}
+.toggle__text {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--font-display);
+  font-size: 1.3rem;
+}
+.toggle__state {
+  padding: 2px 12px;
+  border-radius: 999px;
+  border: 2px solid #0b0618;
+  background: #19b866;
+  color: #052b18;
+  font-size: 1rem;
+  font-weight: 400;
+}
+.toggle__state.is-off {
+  background: #ff3d6e;
+  color: #2b0310;
+}
+
+/* ------------------------------------------------------------ round 3 polish */
+/* login: visible wizards with a rim light, lighter field wells */
+.login__wizard {
+  filter: brightness(0.62) saturate(1) drop-shadow(0 0 3px rgba(190, 160, 255, 0.95))
+    drop-shadow(0 0 16px rgba(143, 91, 255, 0.8));
+  opacity: 0.55;
+}
+@media (max-width: 560px) {
+  .login__wizard {
+    opacity: 0.4;
+  }
+}
+.login__plaque input:not([type='checkbox']):not([type='range']) {
+  background: #2a1f5e;
+  border: 3px solid #0b0618;
+  box-shadow:
+    inset 0 0 0 2px rgba(190, 170, 255, 0.35),
+    inset 0 4px 8px rgba(0, 0, 0, 0.35),
+    0 2px 0 rgba(255, 255, 255, 0.14);
+}
+.login__plaque input::placeholder {
+  color: rgba(214, 202, 250, 0.7);
+}
+
+/* lobby medallions show the wizards */
+.medallion .medallion__portrait {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  padding-top: 4px;
+}
+.medallion .medallion__portrait .character-art {
+  max-width: none;
+  flex: none;
+}
+.medallion {
+  width: 96px;
+  height: 96px;
+}
+.lobby__nav {
+  margin-top: auto;
+}
+
+/* history: win/loss stripe */
+.history-item {
+  position: relative;
+  overflow: hidden;
+}
+.history-item::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 6px;
+  background: #8a82a8;
+}
+.history-item--win::before {
+  background: #3ddc97;
+}
+.history-item--loss::before {
+  background: #ff3d6e;
+}
+.history-item--draw::before {
+  background: #ffc93c;
+}
+
+/* result: the celebration fades away after a few seconds and never covers text */
+.resultfx--win {
+  animation: resultfx-out 1s 3.4s ease-in forwards;
+}
+@keyframes resultfx-out {
+  to {
+    opacity: 0;
+  }
+}
+
+/* character select: pinned action bar, fixed-height preview, readable stat labels */
+.select > .select__bar {
+  position: sticky;
+  bottom: calc(-1 * var(--sp-5));
+  z-index: 5;
+  max-width: none;
+  width: calc(100% + 2 * var(--sp-4));
+  margin: 0 calc(-1 * var(--sp-4));
+  padding: 10px var(--sp-4) calc(var(--safe-b, 0px) + 10px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  background: linear-gradient(180deg, rgba(20, 11, 46, 0.85), #140b2e 40%);
+  border-top: 3px solid #ffc93c;
+  box-shadow: 0 -8px 20px rgba(0, 0, 0, 0.45);
+}
+.select__bar .select__actions {
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--sp-2);
+  width: 100%;
+}
+.select__bar .select__actions .btn--xl {
+  flex: 1 1 200px;
+  max-width: 340px;
+  width: auto;
+}
+.select__bar .select__wait {
+  margin: 0;
+  font-size: 0.9rem;
+  color: #e5dcff;
+}
+.pips__label {
+  font-size: 0.78rem;
+}
+@media (max-width: 480px) {
+  .stage__art {
+    padding-top: 10px;
+  }
+  .stage__art .character-art {
+    max-height: 30dvh;
+    width: auto;
+  }
+}

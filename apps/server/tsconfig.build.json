@@ -1,0 +1,13 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist",
+    "types": ["node"]
+  },
+  "include": ["src"],
+  "references": [
+    { "path": "../../packages/combat-engine/tsconfig.build.json" },
+    { "path": "../../packages/shared/tsconfig.build.json" }
+  ]
+}

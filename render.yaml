@@ -1,0 +1,32 @@
+# Render Blueprint for Golu Duel: ONE Node web service serving the built React app, the HTTP API
+# and Socket.IO from a single origin (TECHNICAL_DESIGN.md §2, §12). PostgreSQL is hosted on Supabase.
+# Nothing here contains secrets: values marked `sync: false` are entered in the Render dashboard.
+services:
+  - type: web
+    name: golu-duel
+    runtime: node
+    plan: free # sleeps after ~15 min idle; first visit then takes ~1 min (sockets reconnect automatically)
+    region: singapore
+    buildCommand: npm ci --include=dev && npm run build
+    # The free plan has no preDeployCommand, so additive migrations run at start (idempotent; drizzle
+    # skips already-applied ones). On a paid plan you may move this back to preDeployCommand.
+    startCommand: npm run db:migrate:prod && npm start
+    healthCheckPath: /health
+    autoDeploy: false
+    envVars:
+      - key: NODE_VERSION
+        value: '26'
+      - key: NODE_ENV
+        value: production
+      - key: TRUST_PROXY
+        value: 'true'
+      - key: DATABASE_SSL
+        value: require
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_SSL_CA
+        sync: false
+      - key: APP_ORIGIN
+        sync: false # e.g. https://golu-duel.onrender.com (exact origin, no trailing slash)

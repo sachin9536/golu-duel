@@ -1,0 +1,8 @@
+{
+  "files": [],
+  "references": [
+    { "path": "packages/combat-engine/tsconfig.build.json" },
+    { "path": "packages/shared/tsconfig.build.json" },
+    { "path": "apps/server/tsconfig.build.json" }
+  ]
+}

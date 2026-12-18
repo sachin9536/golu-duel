@@ -1,0 +1,54 @@
+{
+  "name": "golu-duel",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Private two-player simultaneous turn-based browser duel.",
+  "type": "module",
+  "engines": {
+    "node": ">=26.0.0 <27",
+    "npm": ">=11"
+  },
+  "workspaces": [
+    "packages/combat-engine",
+    "packages/shared",
+    "apps/server",
+    "apps/web"
+  ],
+  "scripts": {
+    "dev": "concurrently -k -n server,web -c blue,magenta \"npm:dev -w @golu/server\" \"npm:dev -w @golu/web\"",
+    "build": "tsc -b && npm run build -w @golu/web",
+    "start": "node apps/server/dist/server.js",
+    "typecheck": "tsc -b && tsc --noEmit -p packages/combat-engine && tsc --noEmit -p packages/shared && tsc --noEmit -p apps/server && tsc --noEmit -p apps/web",
+    "lint": "eslint . --max-warnings=0",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "test": "npm run test -w @golu/combat-engine -w @golu/shared -w @golu/server -w @golu/web --if-present",
+    "test:e2e": "playwright test",
+    "check": "npm run format:check && npm run lint && npm run typecheck && npm run test && npm run build",
+    "db:up": "docker compose up -d --wait db",
+    "db:down": "docker compose stop db",
+    "db:generate": "drizzle-kit generate",
+    "db:migrate": "node --env-file-if-exists=.env --conditions=@golu/source --import tsx apps/server/src/db/migrate-cli.ts",
+    "accounts": "node --env-file-if-exists=.env --conditions=@golu/source --import tsx apps/server/src/scripts/accounts.ts",
+    "clean": "rm -rf apps/*/dist packages/*/dist **/*.tsbuildinfo",
+    "db:migrate:prod": "node apps/server/dist/db/migrate-cli.js",
+    "accounts:prod": "node apps/server/dist/scripts/accounts.js",
+    "db:seed-dev": "node --env-file-if-exists=.env --conditions=@golu/source --import tsx apps/server/src/scripts/seed-dev.ts"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^26.6.12",
+    "concurrently": "^10.1.0",
+    "drizzle-kit": "^0.31.11",
+    "eslint": "^10.17.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "fast-check": "^5.0.1",
+    "globals": "^17.15.0",
+    "prettier": "^3.10.3",
+    "tsx": "^4.23.16",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.76.0",
+    "vitest": "^5.1.2"
+  }
+}

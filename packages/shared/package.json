@@ -1,0 +1,22 @@
+{
+  "name": "@golu/shared",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Shared Golu Duel types, Zod schemas, socket event names and content configuration.",
+  "type": "module",
+  "exports": {
+    ".": {
+      "@golu/source": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "@golu/combat-engine": "1.0.0",
+    "zod": "^4.6.7"
+  }
+}
