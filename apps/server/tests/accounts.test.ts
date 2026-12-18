@@ -2,6 +2,7 @@ import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   AccountError,
+  buildProvisionSql,
   listAccounts,
   provisionAccount,
   renameDisplay,
@@ -144,5 +145,79 @@ describe('accounts core', () => {
     await expect(renameDisplay(t.db, 'alice', '')).rejects.toMatchObject({
       code: 'invalid_display_name',
     });
+  });
+});
+
+describe('buildProvisionSql (paste-into-SQL-editor provisioning)', () => {
+  it('provisions both slots that can log in, and never contains the plaintext password', async () => {
+    await t.truncateAll();
+    const p1 = 'first-player-pass';
+    const p2 = "second player's pass";
+    const s1 = await buildProvisionSql({
+      slot: 1,
+      username: 'Golu',
+      displayName: 'Golu',
+      password: p1,
+    });
+    const s2 = await buildProvisionSql({
+      slot: 2,
+      username: 'golukaBhataar',
+      displayName: "Golu's Bhataar",
+      password: p2,
+    });
+    expect(s1).not.toContain(p1);
+    expect(s2).not.toContain(p2);
+    await t.pool.query(`BEGIN;\n${s1}\n${s2}\nCOMMIT;`);
+    const rows = await listAccounts(t.db);
+    expect(rows.map((r) => [r.slot, r.username, r.displayName])).toEqual([
+      [1, 'golu', 'Golu'],
+      [2, 'golukabhataar', "Golu's Bhataar"],
+    ]);
+    const { app } = buildTestApp(t);
+    for (const [username, password] of [
+      ['golu', p1],
+      ['GolukaBhataar', p2],
+    ] as const) {
+      const res = await request(app)
+        .post('/api/auth/login')
+        .set('Origin', TEST_ORIGIN)
+        .send({ username, password });
+      expect(res.status).toBe(200);
+    }
+    // Re-running replaces the slot (new password works, old sessions are signed out).
+    const s1b = await buildProvisionSql({
+      slot: 1,
+      username: 'golu',
+      displayName: 'Golu',
+      password: 'replacement-pass-1',
+    });
+    await t.pool.query(s1b);
+    const again = await request(buildTestApp(t).app)
+      .post('/api/auth/login')
+      .set('Origin', TEST_ORIGIN)
+      .send({ username: 'golu', password: 'replacement-pass-1' });
+    expect(again.status).toBe(200);
+  });
+
+  it('applies the same validation as provisioning', async () => {
+    await expect(
+      buildProvisionSql({
+        slot: 3,
+        username: 'golu',
+        displayName: 'G',
+        password: 'long-enough-pass',
+      }),
+    ).rejects.toBeInstanceOf(AccountError);
+    await expect(
+      buildProvisionSql({ slot: 1, username: 'golu', displayName: 'G', password: 'short' }),
+    ).rejects.toBeInstanceOf(AccountError);
+    await expect(
+      buildProvisionSql({
+        slot: 1,
+        username: 'bad name!',
+        displayName: 'G',
+        password: 'long-enough-pass',
+      }),
+    ).rejects.toBeInstanceOf(AccountError);
   });
 });

@@ -168,3 +168,38 @@ export async function renameDisplay(
     .values({ userId: user.id, displayName })
     .onConflictDoUpdate({ target: playerProfiles.userId, set: { displayName } });
 }
+
+/** Quote a value as a SQL string literal (single quotes doubled). */
+function sqlLiteral(value: string): string {
+  return `'${value.replaceAll("'", "''")}'`;
+}
+
+/**
+ * Builds SQL that provisions (or replaces) one slot, for pasting into a hosted database's SQL
+ * editor when the database port is unreachable from the owner's network. Applies the same
+ * validation and password policy as `provisionAccount`. The plaintext password never appears in
+ * the output: only its argon2id hash. Existing sessions of that slot are signed out.
+ */
+export async function buildProvisionSql(input: {
+  slot: number;
+  username: string;
+  displayName: string;
+  password: string;
+}): Promise<string> {
+  if (input.slot !== 1 && input.slot !== 2) {
+    throw new AccountError('invalid_slot', 'Slot must be 1 or 2');
+  }
+  const username = parseUsername(input.username);
+  const displayName = parseDisplayName(input.displayName);
+  checkPassword(input.password);
+  const hash = await hashPassword(input.password);
+  const slot = String(input.slot);
+  return [
+    `-- Slot ${slot}: ${username}`,
+    `INSERT INTO users (slot, username, password_hash) VALUES (${slot}, ${sqlLiteral(username)}, ${sqlLiteral(hash)})`,
+    `  ON CONFLICT (slot) DO UPDATE SET username = EXCLUDED.username, password_hash = EXCLUDED.password_hash, is_enabled = true, updated_at = now();`,
+    `INSERT INTO player_profiles (user_id, display_name) SELECT id, ${sqlLiteral(displayName)} FROM users WHERE slot = ${slot}`,
+    `  ON CONFLICT (user_id) DO UPDATE SET display_name = EXCLUDED.display_name;`,
+    `DELETE FROM session WHERE sess::jsonb ->> 'userId' IN (SELECT id::text FROM users WHERE slot = ${slot});`,
+  ].join('\n');
+}

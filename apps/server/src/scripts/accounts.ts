@@ -3,6 +3,7 @@ import readline from 'node:readline';
 import { loadDbConfig } from '../config/env.js';
 import {
   AccountError,
+  buildProvisionSql,
   listAccounts,
   provisionAccount,
   renameDisplay,
@@ -22,6 +23,8 @@ Commands:
   disable <username>
   enable <username>
   rename-display <username> <display name>
+  sql            Print SQL for both slots to paste into the database's SQL editor
+                 (no database connection needed; only password hashes are printed)
 
 Passwords are read from a hidden TTY prompt (entered twice), or from stdin with
 --password-stdin. They are never accepted via arguments or environment variables.
@@ -112,6 +115,21 @@ async function main(): Promise<void> {
   const args = parseArgs(rest);
   if (!command || command === 'help' || command === '--help') {
     console.info(USAGE);
+    return;
+  }
+  if (command === 'sql') {
+    requireTty();
+    const blocks: string[] = [];
+    for (const slot of [1, 2]) {
+      console.info(`\n--- Player ${String(slot)} ---`);
+      const username = await ask('Username: ', false);
+      const displayName = await ask('Display name: ', false);
+      const password = await obtainPassword(args);
+      blocks.push(await buildProvisionSql({ slot, username, displayName, password }));
+    }
+    console.info(
+      `\nCopy everything between the lines into the SQL editor and press Run:\n${'-'.repeat(60)}\nBEGIN;\n${blocks.join('\n')}\nCOMMIT;\n${'-'.repeat(60)}`,
+    );
     return;
   }
   const pool = createPool(loadDbConfig());

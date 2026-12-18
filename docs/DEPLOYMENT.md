@@ -61,6 +61,9 @@ the app currently uses none.
    - the Render shell (paid plans only; free instances have no shell): `npm run accounts:prod -- provision`
      (run it twice, slot 1 and slot 2), or
    - your machine, with `DATABASE_URL` set as above: `npm run accounts -- provision`.
+   - if your network blocks direct database connections (e.g. a corporate network): run
+     `npm run accounts -- sql` (no database connection needed). It asks for both players' usernames and
+     passwords and prints SQL containing only argon2id hashes; paste it into Supabase → SQL Editor → Run.
      Passwords are typed at a hidden prompt and never echoed or logged.
 6. Open the service URL on both devices, sign in, and play.
 
