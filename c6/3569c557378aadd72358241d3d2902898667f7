@@ -1,0 +1,23 @@
+apps/server/src/db/describe-error.ts
+  s_542a552bb94b01::t_726192e0a8cf9b 1-16
+apps/server/src/scripts/accounts.ts
+  s_542a552bb94b01::t_726192e0a8cf9b 14,201
+apps/server/src/db/migrate-cli.ts
+  s_542a552bb94b01::t_726192e0a8cf9b 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.24",
+  "base_commit_sha": "c63569c557378aadd72358241d3d2902898667f7",
+  "prompts": {},
+  "sessions": {
+    "s_542a552bb94b01": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "bf63d9af-9564-467f-8a2c-a726c1a9903a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Sachin Choudhary <sachinchoudharyxyz9@gmail.com>"
+    }
+  }
+}
