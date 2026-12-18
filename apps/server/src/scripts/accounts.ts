@@ -11,7 +11,7 @@ import {
   setPassword,
 } from '../auth/accounts.js';
 import { createDb, createPool } from '../db/client.js';
-import { PASSWORD_MIN_LENGTH } from '../auth/password.js';
+import { PASSWORD_MIN_LENGTH, passwordPolicyError } from '../auth/password.js';
 import { describeError } from '../db/describe-error.js';
 
 const USAGE = `Usage: npm run accounts -- <command> [options]
@@ -65,9 +65,12 @@ function ask(question: string, hidden: boolean): Promise<string> {
     output: hidden ? muted : process.stdout,
     terminal: true,
   });
-  process.stdout.write(question);
+  // Visible prompts must go through readline itself: it redraws the current line on input, which
+  // would erase a question written separately. Hidden prompts write the question directly because
+  // their readline output is muted.
+  if (hidden) process.stdout.write(question);
   return new Promise((resolve) => {
-    rl.question('', (answer) => {
+    rl.question(hidden ? '' : question, (answer) => {
       rl.close();
       if (hidden) process.stdout.write('\n');
       resolve(answer);
@@ -103,6 +106,22 @@ async function obtainPassword(args: ParsedArgs): Promise<string> {
   return first;
 }
 
+/** Asks for a password (twice) until it matches and satisfies the policy, explaining each problem. */
+async function askValidPassword(args: ParsedArgs): Promise<string> {
+  for (;;) {
+    let candidate: string;
+    try {
+      candidate = await obtainPassword(args);
+    } catch (err) {
+      console.info(`${describeError(err)}. Try again.`);
+      continue;
+    }
+    const problem = passwordPolicyError(candidate);
+    if (problem === null) return candidate;
+    console.info(`${problem}. Try again.`);
+  }
+}
+
 async function promptIfMissing(args: ParsedArgs, flag: string, question: string): Promise<string> {
   const given = args.flags.get(flag);
   if (typeof given === 'string' && given !== '') return given;
@@ -121,10 +140,12 @@ async function main(): Promise<void> {
     requireTty();
     const blocks: string[] = [];
     for (const slot of [1, 2]) {
-      console.info(`\n--- Player ${String(slot)} ---`);
-      const username = await ask('Username: ', false);
-      const displayName = await ask('Display name: ', false);
-      const password = await obtainPassword(args);
+      console.info(
+        `\n--- Player ${String(slot)} ---  (password: at least ${String(PASSWORD_MIN_LENGTH)} characters, typed twice, hidden)`,
+      );
+      const username = await ask('Username (letters, numbers, _), e.g. golu: ', false);
+      const displayName = await ask('Display name shown in the game, e.g. Golu: ', false);
+      const password = await askValidPassword(args);
       blocks.push(await buildProvisionSql({ slot, username, displayName, password }));
     }
     console.info(
