@@ -11,6 +11,7 @@ import {
 } from '../auth/accounts.js';
 import { createDb, createPool } from '../db/client.js';
 import { PASSWORD_MIN_LENGTH } from '../auth/password.js';
+import { describeError } from '../db/describe-error.js';
 
 const USAGE = `Usage: npm run accounts -- <command> [options]
 
@@ -197,6 +198,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((err: unknown) => {
-  console.error(err instanceof Error ? err.message : 'Unexpected error');
+  console.error(describeError(err));
   process.exitCode = 1;
 });
