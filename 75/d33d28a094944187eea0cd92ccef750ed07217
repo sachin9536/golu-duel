@@ -1,0 +1,26 @@
+apps/web/src/app/App.tsx
+  s_542a552bb94b01::t_27064a9391ada0 10-15,150
+apps/web/src/game/phaserArena.ts
+  s_542a552bb94b01::t_3d4a0e309310d2 165
+  s_542a552bb94b01::t_1a4e685208d25b 11,164,166-168
+apps/web/src/game/stageFrame.ts
+  s_542a552bb94b01::t_1a4e685208d25b 104-106
+apps/web/src/game/backdrop.ts
+  s_542a552bb94b01::t_93d648524c549c 91,133,152,623-698,815,821
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.6.24",
+  "base_commit_sha": "75d33d28a094944187eea0cd92ccef750ed07217",
+  "prompts": {},
+  "sessions": {
+    "s_542a552bb94b01": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "bf63d9af-9564-467f-8a2c-a726c1a9903a",
+        "model": "claude-sonnet-5-5"
+      },
+      "human_author": "Sachin Choudhary <sachinchoudharyxyz9@gmail.com>"
+    }
+  }
+}
