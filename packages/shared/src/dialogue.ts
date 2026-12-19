@@ -60,6 +60,8 @@ export function deriveTriggers(
         if (e.actionId === 'banka_yadav')
           out.push({ player: e.player, trigger: 'BANKA_YADAV_CAST' });
         if (e.actionId === 'dodge') out.push({ player: e.player, trigger: 'DODGE_USED' });
+        // The server's timer auto-lock: the player who ran out of time speaks.
+        if (e.actionId === 'hesitate') out.push({ player: e.player, trigger: 'TURN_TIMEOUT' });
         if (CHARACTER_ULTIMATES.has(e.actionId))
           out.push({ player: e.player, trigger: 'CHARACTER_ULTIMATE_CAST' });
         break;
@@ -96,6 +98,19 @@ export function deriveTriggers(
         break;
       case 'MANA_STOLEN':
         out.push({ player: e.thief, trigger: 'KHUSHI_MANA_STOLEN' });
+        break;
+      case 'HAZARD_WARNING':
+        // One announcer, alternating by the hazard round so neither player is favoured.
+        out.push({ player: e.onRound % 2 === 0 ? 0 : 1, trigger: 'HAZARD_WARNING' });
+        break;
+      case 'HAZARD_TRIGGERED':
+        out.push({ player: e.round % 2 === 0 ? 0 : 1, trigger: 'HAZARD_TRIGGERED' });
+        break;
+      case 'COMBO_TRIGGERED':
+        out.push({ player: e.attacker, trigger: 'COMBO_TRIGGERED' });
+        break;
+      case 'SUDDEN_DEATH':
+        out.push({ player: e.round % 2 === 0 ? 0 : 1, trigger: 'SUDDEN_DEATH' });
         break;
       case 'MATCH_ENDED':
         if (e.outcome.kind === 'win') {

@@ -11,7 +11,7 @@ import type {
   MatchView,
   TauntSendPayload,
 } from '@golu/shared';
-import type { ActionCategory, ActionId, CharacterId } from '@golu/combat-engine';
+import type { ActionCategory, ActionId, CharacterId, MatchOptions } from '@golu/combat-engine';
 import { newSubmissionId } from '../lib/ids';
 import type { AudioManager } from '../audio/audioManager';
 import { planResolution } from '../game/choreography';
@@ -24,11 +24,12 @@ export interface GameClient {
   disconnect: () => void;
   /** Re-sync state from the server (e.g. when the tab becomes visible again). */
   resync: () => Promise<void>;
-  createMatch: () => Promise<Reply<MatchView>>;
+  createMatch: (options?: MatchOptions) => Promise<Reply<MatchView>>;
   joinMatch: (matchId: string) => Promise<Reply<MatchView>>;
   leaveMatch: (matchId: string) => Promise<Reply<undefined>>;
   selectCharacter: (matchId: string, characterId: CharacterId) => Promise<Reply<MatchView>>;
-  setReady: (matchId: string, ready: boolean) => Promise<Reply<MatchView>>;
+  /** `loadout` (7 draft-pool ids) saves the spellbook; it may be sent with `ready: false` as a draft. */
+  setReady: (matchId: string, ready: boolean, loadout?: ActionId[]) => Promise<Reply<MatchView>>;
   submitAction: (
     view: MatchView,
     actionId: ActionId,
@@ -348,7 +349,8 @@ export function createGameClient(deps: GameClientDeps): GameClient {
       }
       await sync();
     },
-    createMatch: () => callView(() => port.matchCreate()),
+    createMatch: (options) =>
+      callView(() => port.matchCreate(options === undefined ? {} : { options })),
     joinMatch: (matchId) => callView(() => port.matchJoin({ matchId })),
     leaveMatch: async (matchId) => {
       const reply = await call(() => port.matchLeave({ matchId }).then(fromVoid));
@@ -357,7 +359,10 @@ export function createGameClient(deps: GameClientDeps): GameClient {
     },
     selectCharacter: (matchId, characterId) =>
       callView(() => port.characterSelect({ matchId, characterId })),
-    setReady: (matchId, ready) => callView(() => port.playerReady({ matchId, ready })),
+    setReady: (matchId, ready, loadout) =>
+      callView(() =>
+        port.playerReady(loadout === undefined ? { matchId, ready } : { matchId, ready, loadout }),
+      ),
     submitAction(view, actionId, prediction = null) {
       // Reuse the submissionId only when retrying the very same (match, round, action, guess).
       if (

@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs';
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import pg from 'pg';
-import { USERS, login, pickAndLock, roundText } from './helpers.js';
+import { USERS, lockIn, login, pickAndLock, readyUp, roundText } from './helpers.js';
 
 // Visual capture of every scene into test-results/visual/. Runs after duel.spec.ts in the same
 // webServer/database. Reduced motion is explicitly OFF so the real animations are captured.
@@ -75,8 +75,7 @@ async function lockAction(page: Page, id: string): Promise<void> {
   const btn = page.getByTestId(`action-${id}`);
   await btn.scrollIntoViewIfNeeded();
   await btn.click();
-  const lock = page.getByTestId('lock-in');
-  await lock.click();
+  await lockIn(page);
 }
 
 test.beforeAll(async ({ browser }) => {
@@ -115,12 +114,12 @@ test('visual: login, lobby, select, VS splash', async () => {
   await expect(a.getByTestId('character-card-pyromancer')).toHaveAttribute('aria-pressed', 'true');
   await a.waitForTimeout(800);
   await shot(a, '03-select');
-  await a.getByTestId('ready-toggle').click();
+  await readyUp(a);
   await expect(b.getByTestId('player-status-1')).toHaveAttribute('data-ready', 'true');
   await a.waitForTimeout(400);
   await shot(a, '03-select-ready');
 
-  await b.getByTestId('ready-toggle').click();
+  await readyUp(b);
   await expect(a.getByTestId('vs-splash')).toBeVisible();
   await a.waitForTimeout(900);
   await shot(a, '04-vs-splash-a');
@@ -152,7 +151,7 @@ test('visual: battle idle in three viewports, card raised, locked states', async
   await a.waitForTimeout(500);
   await shot(a, '08-card-selected-desktop');
 
-  await a.getByTestId('lock-in').click();
+  await lockIn(a);
   await expect(a.getByTestId('own-locked')).toBeVisible();
   await expect(b.getByTestId('opponent-locked')).toBeVisible();
   await a.waitForTimeout(900);
@@ -315,8 +314,8 @@ test('visual v2: settings sliders and cat skin, then two arena intros', async ()
     await noOverflow(a, `19-select-v2-${arena}-landscape`);
     await a.screenshot({ path: `${OUT}/19-select-v2-${arena}-landscape-full.png`, fullPage: true });
     await a.setViewportSize({ width: 390, height: 844 });
-    await a.getByTestId('ready-toggle').click();
-    await b.getByTestId('ready-toggle').click();
+    await readyUp(a);
+    await readyUp(b);
     await expect(a.getByTestId('battle-screen')).toBeVisible();
     await frames(a, `20-intro-${arena}`, 7, 600);
     await expect(a.getByTestId('lock-in')).toBeVisible();
@@ -330,14 +329,15 @@ test('visual v2: picker, cat companion, round-3 event banner, ultimate cinematic
   await a.waitForTimeout(800);
   await shot(a, '21-battle-cat-shadow-portrait');
   await a.getByTestId('action-fireball').click();
-  await a.getByTestId('prediction-attack').click();
+  await a.getByTestId('lock-in').click();
+  await expect(a.getByTestId('prediction-picker')).toBeVisible();
   await a.waitForTimeout(500);
-  await shot(a, '22-prediction-picker-portrait');
+  await shot(a, '22-guess-window-portrait');
   await a.setViewportSize({ width: 844, height: 390 });
   await a.waitForTimeout(600);
-  await shot(a, '22-prediction-picker-landscape');
+  await shot(a, '22-guess-window-landscape');
   await a.setViewportSize({ width: 390, height: 844 });
-  await a.getByTestId('lock-in').click();
+  await a.getByTestId('prediction-attack').click();
   await expect(a.getByTestId('own-prediction')).toBeVisible();
   await a.waitForTimeout(400);
   await shot(a, '22-prediction-locked-portrait');

@@ -42,6 +42,8 @@ export const ProfileSettingsSchema = z
     effectsVolume: z.number().min(0).max(1),
     dialogueVolume: z.number().min(0).max(1),
     catSkin: z.enum(CAT_SKINS),
+    /** Phone vibration on big hits (Android only; iPhone Safari has no Vibration API). */
+    vibration: z.boolean(),
   })
   .partial();
 export type ProfileSettingsPatch = z.infer<typeof ProfileSettingsSchema>;

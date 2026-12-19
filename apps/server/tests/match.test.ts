@@ -301,7 +301,7 @@ describe('match end', () => {
     ).toBe(resolved.resolution.events.length);
   });
 
-  it('persists a simultaneous knockout as a single draw', async () => {
+  it('sends a first simultaneous knockout to sudden death, then persists a repeat as a draw', async () => {
     duo = await setupDuo(t);
     const { alice, bob } = duo;
     const matchId = await startMatch(duo);
@@ -309,6 +309,19 @@ describe('match end', () => {
       for (const p of s.players) p.health = 1;
     });
     await Promise.all([alice.submit(matchId, 1, 'fireball'), bob.submit(matchId, 1, 'fireball')]);
+    await alice.waitFor('round:resolved', (p) => p.resolution.round === 1);
+    expect(alice.events('match:finished')).toHaveLength(0);
+    const sd = (await alice.snapshot()).match as MatchView;
+    expect(sd).toMatchObject({ status: 'active', suddenDeath: true, round: 2 });
+    expect(sd.players.map((p) => p?.combat?.health)).toEqual([1, 1]);
+    expect(sd.players.map((p) => p?.combat?.shield)).toEqual([0, 0]);
+    const events = alice.events('round:resolved').flatMap((p) => {
+      const r = p as { resolution: { events: Array<{ type: string }> } };
+      return r.resolution.events.map((e) => e.type);
+    });
+    expect(events).toContain('SUDDEN_DEATH');
+
+    await Promise.all([alice.submit(matchId, 2, 'fireball'), bob.submit(matchId, 2, 'fireball')]);
     const fin = await bob.waitFor('match:finished');
     expect(fin.summary).toMatchObject({ isDraw: true, endReason: 'draw', winnerSlot: null });
     const row = await matchRow(matchId);
@@ -383,7 +396,7 @@ describe('match end', () => {
       const p = s.players[1];
       if (p) p.health = 1;
     });
-    await bothSubmit(duo, matchId, 1, 'fireball', 'water_surge');
+    await bothSubmit(duo, matchId, 1, 'fireball', 'shadow_drain');
     await alice.waitFor('match:finished');
     const first = await alice.ok<MatchView>('match:rematch-request', { matchId });
     expect(first.matchId).toBe(matchId);
@@ -430,7 +443,7 @@ describe('rematch edge cases', () => {
       const p = s.players[1];
       if (p) p.health = 1;
     });
-    await bothSubmit(d, matchId, 1, 'fireball', 'water_surge');
+    await bothSubmit(d, matchId, 1, 'fireball', 'shadow_drain');
     await d.alice.waitFor('match:finished');
     return matchId;
   }

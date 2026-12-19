@@ -69,10 +69,15 @@ describe('ActionPanel', () => {
     expect(lock.textContent).toContain('Fireball');
 
     fireEvent.click(lock);
+    // Lock In opens the guess window; nothing is sent until a choice is made there.
+    expect(screen.getByTestId('prediction-picker')).toBeTruthy();
+    expect(client.submitAction).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByTestId('prediction-none'));
     await waitFor(() => {
       expect(client.submitAction).toHaveBeenCalledTimes(1);
     });
     expect(vi.mocked(client.submitAction).mock.calls[0]?.[1]).toBe('fireball');
+    expect(vi.mocked(client.submitAction).mock.calls[0]?.[2]).toBeNull();
   });
 
   it('cannot select a disabled action and shows why', () => {
@@ -103,9 +108,8 @@ describe('ActionPanel', () => {
       players: [player(1, { locked: true }), player(2, { locked: true })],
     });
     renderApp(<Battle view={view} />, { state: authedState({ match: view }) });
-    expect(screen.getByTestId('own-locked').textContent).toContain(
-      'You locked Fireball — waiting for opponent',
-    );
+    expect(screen.getByTestId('own-locked').textContent).toContain('Waiting for opponent');
+    expect(screen.getByTestId('own-locked').textContent).toContain('Fireball');
     expect(screen.getByTestId('opponent-locked').textContent).toContain('Opponent has locked in');
     // Locked: nothing else can be chosen.
     fireEvent.click(screen.getByTestId('action-water_surge'));
@@ -118,6 +122,7 @@ describe('ActionPanel', () => {
     fireEvent.keyDown(window, { key: '1' });
     expect(screen.getByTestId('action-fireball').getAttribute('aria-pressed')).toBe('true');
     fireEvent.keyDown(window, { key: 'Enter' });
+    fireEvent.click(screen.getByTestId('prediction-none'));
     await waitFor(() => {
       expect(client.submitAction).toHaveBeenCalled();
     });

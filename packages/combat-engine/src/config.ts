@@ -10,11 +10,13 @@ import type {
   CharacterId,
   Element,
   PassiveId,
+  MatchMode,
+  RoundActionId,
   ShieldSource,
   StatusId,
 } from './types.js';
 
-export const RULES_VERSION = '2.0.0';
+export const RULES_VERSION = '2.1.0';
 
 export const LIMITS = {
   maxHealth: 100,
@@ -26,6 +28,27 @@ export const LIMITS = {
   maxUltimateCharge: 100,
   /** Ultimate charge: 1 per N points of health damage dealt/received (floor per round). */
   chargeDamageDivisor: 2,
+} as const;
+
+/** Per-mode numbers (COMBAT_RULES §16.1). Standard mirrors LIMITS. */
+export const MODES: Readonly<
+  Record<MatchMode, { maxHealth: number; startMana: number; chargeDamageDivisor: number }>
+> = {
+  standard: {
+    maxHealth: LIMITS.maxHealth,
+    startMana: LIMITS.startMana,
+    chargeDamageDivisor: LIMITS.chargeDamageDivisor,
+  },
+  quick: { maxHealth: 60, startMana: 6, chargeDamageDivisor: 1 },
+};
+
+export const TURN_SECONDS_OPTIONS = [null, 30] as const;
+
+/** Element combo bonuses (COMBAT_RULES §16.4). */
+export const COMBOS = {
+  overload: { element: 'lightning', requires: 'burning', bonus: 4, removes: true },
+  shatter: { element: 'ice', requires: 'soaked', bonus: 4, removes: true },
+  steam: { element: 'water', requires: 'burning', bonus: 3, removes: true },
 } as const;
 
 export interface StatusApplication {
@@ -193,7 +216,7 @@ export const ACTIONS: Readonly<Record<ActionId, ActionConfig>> = {
     element: 'fire',
     manaCost: 4,
     cooldown: 2,
-    baseDamage: 20,
+    baseDamage: 19,
     appliesStatus: BURNING,
     signatureOf: 'pyromancer',
   },
@@ -217,7 +240,7 @@ export const ACTIONS: Readonly<Record<ActionId, ActionConfig>> = {
     element: 'lightning',
     manaCost: 4,
     cooldown: 3,
-    baseDamage: 20,
+    baseDamage: 22,
     soakedBonus: 5,
     signatureOf: 'stormcaller',
   },
@@ -241,7 +264,7 @@ export const ACTIONS: Readonly<Record<ActionId, ActionConfig>> = {
     element: 'earth',
     manaCost: 3,
     cooldown: 3,
-    shield: { amount: 20, durationRounds: 1, source: 'mountain_guard' },
+    shield: { amount: 14, durationRounds: 1, source: 'mountain_guard' },
     signatureOf: 'earth_guardian',
   },
   shadow_curse: {
@@ -264,7 +287,7 @@ export const ACTIONS: Readonly<Record<ActionId, ActionConfig>> = {
     element: 'earth',
     manaCost: 3,
     cooldown: 3,
-    shield: { amount: 25, durationRounds: 1, source: 'lallu_defence' },
+    shield: { amount: 20, durationRounds: 1, source: 'lallu_defence' },
   },
   billi_summon: {
     ...base,
@@ -363,8 +386,8 @@ export const ACTIONS: Readonly<Record<ActionId, ActionConfig>> = {
     element: 'earth',
     manaCost: 0,
     chargeCost: 100,
-    selfHeal: 10,
-    shield: { amount: 26, durationRounds: 1, source: 'titans_bulwark' },
+    selfHeal: 6,
+    shield: { amount: 20, durationRounds: 1, source: 'titans_bulwark' },
     signatureOf: 'earth_guardian',
   },
   shadow_feint: {
@@ -435,12 +458,12 @@ export const CHARACTERS: Readonly<Record<CharacterId, CharacterConfig>> = {
 export const PASSIVES = {
   rising_flames: { maxHeat: 2, damagePerHeat: 1 },
   frozen_focus: { extraFrozenRounds: 1, bonusVsFrozen: 3 },
-  charged_energy: { maxCharge: 3, bonusAtFullCharge: 6 },
+  charged_energy: { maxCharge: 3, bonusAtFullCharge: 8 },
   soul_harvest: { maxSouls: 3, damageThreshold: 10, healPerSoul: 1 },
   unbreakable: {
     stoneWallShield: 18,
     healthThreshold: 30,
-    emergencyShield: 6,
+    emergencyShield: 4,
     emergencyShieldDurationRounds: 1,
   },
   elusive_presence: { dodgeRefund: 1, attackBonus: 4 },
@@ -486,3 +509,122 @@ export const BILLI_OUTCOME_TABLE: readonly BilliOutcomeConfig[] = [
   { id: 'shield_10', heal: 0, shield: { amount: 10, durationRounds: 1 }, setsGuard: false },
   { id: 'reduce_next_attack_6', heal: 0, shield: null, setsGuard: true },
 ];
+
+/** Spellbook draft (COMBAT_RULES §16.2). */
+export const DRAFT_POOL: readonly ActionId[] = [
+  'fireball',
+  'water_surge',
+  'ice_shard',
+  'lightning_bolt',
+  'shadow_drain',
+  'stone_wall',
+  'dodge',
+  'counterspell',
+  'lallu_defence',
+  'billi_summon',
+  'khushi_steal',
+  'decoy_spell',
+  'fake_ultimate',
+  'spell_reflection',
+];
+export const DRAFT_PICK_COUNT = 7;
+
+/** One recommended seven-card spellbook per character. */
+export const DEFAULT_SPELLBOOKS: Readonly<Record<CharacterId, readonly ActionId[]>> = {
+  pyromancer: [
+    'fireball',
+    'water_surge',
+    'lightning_bolt',
+    'stone_wall',
+    'dodge',
+    'counterspell',
+    'decoy_spell',
+  ],
+  frost_witch: [
+    'ice_shard',
+    'fireball',
+    'water_surge',
+    'stone_wall',
+    'dodge',
+    'counterspell',
+    'spell_reflection',
+  ],
+  stormcaller: [
+    'lightning_bolt',
+    'water_surge',
+    'fireball',
+    'stone_wall',
+    'dodge',
+    'counterspell',
+    'decoy_spell',
+  ],
+  necromancer: [
+    'shadow_drain',
+    'fireball',
+    'ice_shard',
+    'stone_wall',
+    'dodge',
+    'counterspell',
+    'billi_summon',
+  ],
+  earth_guardian: [
+    'fireball',
+    'lightning_bolt',
+    'ice_shard',
+    'dodge',
+    'counterspell',
+    'lallu_defence',
+    'khushi_steal',
+  ],
+  shadow_mage: [
+    'shadow_drain',
+    'fireball',
+    'lightning_bolt',
+    'stone_wall',
+    'dodge',
+    'counterspell',
+    'fake_ultimate',
+  ],
+};
+
+/**
+ * True for exactly 7 distinct draft-pool actions and a known character (COMBAT_RULES §16.2).
+ * The character is optional (`isValidLoadout(picks)`): the pool is the same for everyone.
+ */
+export function isValidLoadout(characterId: CharacterId, picks: readonly ActionId[]): boolean;
+export function isValidLoadout(picks: readonly ActionId[]): boolean;
+export function isValidLoadout(
+  first: CharacterId | readonly ActionId[],
+  second?: readonly ActionId[],
+): boolean {
+  let picks: readonly ActionId[];
+  if (typeof first === 'string') {
+    if (!(first in CHARACTERS)) return false;
+    picks = second ?? [];
+  } else {
+    picks = first;
+  }
+  const list: readonly unknown[] = Array.isArray(picks) ? (picks as unknown[]) : [];
+  if (list.length !== DRAFT_PICK_COUNT || new Set(list).size !== list.length) return false;
+  return list.every((a) => DRAFT_POOL.includes(a as ActionId));
+}
+
+/** The full hand: signature, character ultimate, Banka Yadav, then the seven picks. */
+export function buildLoadout(characterId: CharacterId, picks: readonly ActionId[]): ActionId[] {
+  const c = CHARACTERS[characterId];
+  return [c.signature, c.ultimate, 'banka_yadav', ...picks];
+}
+
+/** Internal turn-timer action (COMBAT_RULES §16.6). Not part of `ACTIONS`. */
+export const HESITATE_CONFIG: ActionConfig = {
+  ...base,
+  id: 'hesitate' as unknown as ActionId, // widened on purpose: see COMBAT_RULES §16.8 item 9
+  group: 'bluff',
+  element: 'none',
+  manaCost: 0,
+};
+
+/** Config lookup that also understands the internal `hesitate` action. */
+export function getRoundActionConfig(id: RoundActionId): ActionConfig {
+  return id === 'hesitate' ? HESITATE_CONFIG : ACTIONS[id];
+}

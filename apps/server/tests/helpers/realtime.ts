@@ -49,6 +49,9 @@ export async function startTestServer(
     revalidateMs?: number;
     eventBurst?: number;
     eventsPerSecond?: number;
+    /** Turn-timer sweep interval (default: effectively off so tests drive expiry explicitly). */
+    turnSweepMs?: number;
+    now?: () => Date;
   } = {},
 ): Promise<TestServer> {
   const created = buildTestAppWithEvents(t, opts);
@@ -62,6 +65,8 @@ export async function startTestServer(
     ...(opts.revalidateMs !== undefined && { revalidateMs: opts.revalidateMs }),
     ...(opts.eventBurst !== undefined && { eventBurst: opts.eventBurst }),
     ...(opts.eventsPerSecond !== undefined && { eventsPerSecond: opts.eventsPerSecond }),
+    turnSweepMs: opts.turnSweepMs ?? 3_600_000,
+    ...(opts.now !== undefined && { now: opts.now }),
   });
   await new Promise<void>((resolve) => httpServer.listen(0, '127.0.0.1', resolve));
   const { port } = httpServer.address() as AddressInfo;
@@ -256,14 +261,22 @@ export async function setupDuo(t: TestDb): Promise<Duo> {
 export async function startMatch(
   duo: Duo,
   chars: [CharacterId, CharacterId] = ['pyromancer', 'frost_witch'],
+  extra: {
+    options?: { mode: 'standard' | 'quick'; turnSeconds: 30 | null };
+    loadouts?: [ActionId[] | undefined, ActionId[] | undefined];
+  } = {},
 ): Promise<string> {
-  const view = await duo.alice.ok<MatchView>('match:create', {});
+  const view = await duo.alice.ok<MatchView>(
+    'match:create',
+    extra.options ? { options: extra.options } : {},
+  );
   const matchId = view.matchId;
   await duo.bob.ok('match:join', { matchId });
   await duo.alice.ok('character:select', { matchId, characterId: chars[0] });
   await duo.bob.ok('character:select', { matchId, characterId: chars[1] });
-  await duo.alice.ok('player:ready', { matchId, ready: true });
-  await duo.bob.ok('player:ready', { matchId, ready: true });
+  const [l1, l2] = extra.loadouts ?? [undefined, undefined];
+  await duo.alice.ok('player:ready', { matchId, ready: true, ...(l1 && { loadout: l1 }) });
+  await duo.bob.ok('player:ready', { matchId, ready: true, ...(l2 && { loadout: l2 }) });
   await duo.alice.waitFor('match:started');
   return matchId;
 }

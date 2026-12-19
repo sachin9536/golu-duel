@@ -35,7 +35,7 @@
 
 - Category: defensive ability.
 - Display name: `Lallu Defence Manipulator`
-- Gameplay effect: 25 shield for 2 rounds, 3 mana, 3-round cooldown; respects the overall shield cap of 30.
+- Gameplay effect: 20 shield (2.1 tuning) for 2 rounds, 3 mana, 3-round cooldown; respects the overall shield cap of 30.
 - Presentation: large protective golden bubble; incoming spells visibly hit the shield; display absorbed damage.
 - Optional opponent reaction: `Arey yaar, phir shield?`
 

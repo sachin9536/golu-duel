@@ -8,6 +8,7 @@ import {
   ActionSubmitSchema,
   CharacterSelectSchema,
   EmptyPayloadSchema,
+  MatchCreateSchema,
   MatchRefSchema,
   PlayerReadySchema,
   TauntSendSchema,
@@ -43,6 +44,10 @@ export interface RealtimeDeps {
   /** Per-socket event budget (token bucket). Defaults: burst 40, refill 10/s. */
   eventBurst?: number;
   eventsPerSecond?: number;
+  /** Interval of the turn-timer sweep (default 2s, COMBAT_RULES §16.6). */
+  turnSweepMs?: number;
+  /** Injectable clock for turn-timer deadlines (tests). */
+  now?: () => Date;
 }
 
 export interface Realtime {
@@ -95,7 +100,11 @@ function refererOrigin(referer: string | undefined): string | undefined {
 export function createRealtime(httpServer: HttpServer, deps: RealtimeDeps): Realtime {
   const { db, config, originGuard } = deps;
   const presence = new Presence();
-  const service = new MatchService({ db, isOnline: presence.isOnline });
+  const service = new MatchService({
+    db,
+    isOnline: presence.isOnline,
+    ...(deps.now !== undefined && { now: deps.now }),
+  });
   const contexts = new WeakMap<TypedSocket, SocketCtx>();
   /** In-flight async work, awaited on close so shutdown (and tests) never race the pool. */
   const pending = new Set<Promise<void>>();
@@ -295,7 +304,18 @@ export function createRealtime(httpServer: HttpServer, deps: RealtimeDeps): Real
     };
   }
 
+  /** Auto-locks and resolves overdue rounds (turn timer) and publishes what that produced. */
+  async function expireAndPublish(matchId?: string): Promise<void> {
+    for (const effects of await service.expireOverdue(matchId)) {
+      applyEffects(effects, 'before');
+      applyEffects(effects, 'after');
+    }
+  }
+
   async function snapshotFor(socket: TypedSocket, actor: Actor) {
+    // A reconnect after the deadline must see the already-resolved round, not a stale planning view.
+    const openId = await service.openMatchIdFor(actor.id);
+    if (openId) await expireAndPublish(openId);
     const snap = await service.snapshot(actor);
     await socket.join('lobby');
     if (snap.match) await socket.join(`match:${snap.match.matchId}`);
@@ -322,7 +342,7 @@ export function createRealtime(httpServer: HttpServer, deps: RealtimeDeps): Real
     );
     socket.on(
       'match:create',
-      handler(socket, EmptyPayloadSchema, (a) => service.createMatch(a)),
+      handler(socket, MatchCreateSchema, (a, p) => service.createMatch(a, p)),
     );
     socket.on(
       'match:join',
@@ -431,6 +451,26 @@ export function createRealtime(httpServer: HttpServer, deps: RealtimeDeps): Real
   }, deps.revalidateMs ?? 30_000);
   sweepTimer.unref();
 
+  // Turn timer: persisted deadlines are enforced here (and on snapshot/reconnect), so a restart
+  // loses nothing. Overlapping ticks are skipped; the match mutex still guarantees exactly-once.
+  let turnSweeping = false;
+  const turnSweepTimer = setInterval(() => {
+    if (turnSweeping) return;
+    turnSweeping = true;
+    track(
+      expireAndPublish()
+        .catch((err: unknown) => {
+          logger.warn('turn_sweep_failed', {
+            message: err instanceof Error ? err.message : 'unknown',
+          });
+        })
+        .finally(() => {
+          turnSweeping = false;
+        }),
+    );
+  }, deps.turnSweepMs ?? 2000);
+  turnSweepTimer.unref();
+
   return {
     io,
     service,
@@ -440,6 +480,7 @@ export function createRealtime(httpServer: HttpServer, deps: RealtimeDeps): Real
     },
     close: async () => {
       clearInterval(sweepTimer);
+      clearInterval(turnSweepTimer);
       await io.close();
       await Promise.allSettled([...pending]);
     },

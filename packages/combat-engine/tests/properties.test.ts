@@ -7,7 +7,9 @@ import {
   ARENA_IDS,
   CHARACTER_IDS,
   CombatRuleError,
+  DRAFT_POOL,
   LIMITS,
+  hesitateAction,
   createInitialState,
   createRecordingRandom,
   createScriptedRandom,
@@ -124,7 +126,7 @@ function allNumbers(value: unknown, out: number[] = []): number[] {
 function checkInvariants(state: MatchState, mode: 'resolved' | 'round_start'): void {
   for (const p of state.players) {
     expect(p.health).toBeGreaterThanOrEqual(0);
-    expect(p.health).toBeLessThanOrEqual(LIMITS.maxHealth);
+    expect(p.health).toBeLessThanOrEqual(state.maxHealth);
     expect(p.mana).toBeGreaterThanOrEqual(0);
     expect(p.mana).toBeLessThanOrEqual(LIMITS.maxMana);
     expect(p.ultimateCharge).toBeGreaterThanOrEqual(0);
@@ -436,6 +438,7 @@ describe('property: event consistency (7)', () => {
         let matchEnded = 0;
         m.steps.forEach((s, idx) => {
           const { before, res } = s;
+          const suddenDeath = ofType(res.events, 'SUDDEN_DEATH').length > 0;
           for (const p of PLAYERS) {
             const hpBefore = before.players[p].health;
             const dmg =
@@ -449,9 +452,11 @@ describe('property: event consistency (7)', () => {
               .filter((e) => e.player === p)
               .reduce((a, e) => a + e.amount, 0);
             const hpAfter = res.state.players[p].health;
-            if (heals === 0) expect(hpAfter).toBe(hpBefore - dmg);
-            expect(hpAfter).toBeGreaterThanOrEqual(hpBefore - dmg);
-            expect(hpAfter).toBeLessThanOrEqual(hpBefore - dmg + heals);
+            if (!suddenDeath) {
+              if (heals === 0) expect(hpAfter).toBe(hpBefore - dmg);
+              expect(hpAfter).toBeGreaterThanOrEqual(hpBefore - dmg);
+              expect(hpAfter).toBeLessThanOrEqual(hpBefore - dmg + heals);
+            }
 
             // Charge: before - spent + charged == after.
             const spent = ofType(res.events, 'ULTIMATE_SPENT')
@@ -491,10 +496,18 @@ describe('property: event consistency (7)', () => {
           const dead = PLAYERS.map((p) => res.state.players[p].health === 0);
           const over = dead[0]! || dead[1]!;
           expect(res.state.phase).toBe(over ? 'finished' : 'planning');
-          if (over) {
-            expect(res.state.outcome).toEqual(
-              dead[0] && dead[1] ? { kind: 'draw' } : { kind: 'win', winner: dead[0] ? 1 : 0 },
-            );
+          if (suddenDeath) {
+            expect(res.state.phase).toBe('planning');
+            expect(res.state.outcome).toBeNull();
+            expect(res.state.players.map((p) => p.health)).toEqual([1, 1]);
+          } else if (over) {
+            if (!(dead[0] && dead[1])) {
+              expect(res.state.outcome).toEqual({ kind: 'win', winner: dead[0] ? 1 : 0 });
+            } else {
+              expect(res.state.outcome?.kind === 'win' || res.state.outcome?.kind === 'draw').toBe(
+                true,
+              );
+            }
           } else {
             expect(res.state.outcome).toBeNull();
           }
@@ -691,7 +704,7 @@ function checkV2Invariants(state: MatchState): void {
   for (const p of PLAYERS) {
     const pl = state.players[p];
     expect(pl.health).toBeGreaterThanOrEqual(0);
-    expect(pl.health).toBeLessThanOrEqual(LIMITS.maxHealth);
+    expect(pl.health).toBeLessThanOrEqual(state.maxHealth);
     expect(pl.mana).toBeGreaterThanOrEqual(0);
     expect(pl.mana).toBeLessThanOrEqual(LIMITS.maxMana);
     expect(totalShield(pl)).toBeLessThanOrEqual(LIMITS.maxShield);
@@ -701,7 +714,7 @@ function checkV2Invariants(state: MatchState): void {
     expect(pl.passive.stacks).toBeLessThanOrEqual(3);
     expect(Number.isInteger(pl.health + pl.mana + pl.ultimateCharge)).toBe(true);
   }
-  expect(state.rulesVersion).toBe('2.0.0');
+  expect(state.rulesVersion).toBe('2.1.0');
 }
 
 describe('property: rules 2.0.0', () => {
@@ -826,5 +839,135 @@ describe('property: rules 2.0.0', () => {
       }),
       RUNS,
     );
+  });
+});
+
+// ---------------------------------------------------------------- rules 2.1.0 properties
+
+const modeArb = fc.constantFrom<'standard' | 'quick'>('standard', 'quick');
+
+function play21(
+  chars: Chars,
+  arenaId: ArenaId,
+  mode: 'standard' | 'quick',
+  seed: string,
+): { states: MatchState[]; events: CombatEvent[]; draws: number[]; actions: Pair[] } {
+  const pickRng = createSeededRandom(`${seed}:pick`);
+  const rng = createRecordingRandom(createSeededRandom(`${seed}:engine`));
+  let state = createInitialState(chars, { arenaId, options: { mode } });
+  const states = [state];
+  const events: CombatEvent[] = [];
+  const all: Pair[] = [];
+  for (let r = 0; r < 60; r++) {
+    const actions = PLAYERS.map((p): SubmittedAction => {
+      const avail = getActionAvailability(state, p)
+        .filter((a) => a.available)
+        .map((a) => a.actionId);
+      const actionId = avail[pickRng.nextInt(avail.length)];
+      if (actionId === undefined) throw new Error('no available action');
+      return { actionId };
+    }) as Pair;
+    all.push(actions);
+    const res = resolveRound(state, actions, rng);
+    events.push(...res.events);
+    state = res.state;
+    states.push(state);
+    if (state.phase === 'finished') break;
+    const next = startNextRound(state, rng);
+    events.push(...next.events);
+    state = next.state;
+    states.push(state);
+  }
+  return { states, events, draws: [...rng.draws], actions: all };
+}
+
+describe('property: rules 2.1.0', () => {
+  it('invariants hold with hazards, quick mode and sudden death', async () => {
+    await fc.assert(
+      fc.property(charsArb, arenaArb, modeArb, seedArb, (chars, arena, mode, seed) => {
+        const m = play21(chars, arena, mode, seed);
+        for (const s of m.states) {
+          expect(s.maxHealth).toBe(mode === 'quick' ? 60 : 100);
+          for (const p of s.players) {
+            expect(p.health).toBeGreaterThanOrEqual(0);
+            expect(p.health).toBeLessThanOrEqual(s.maxHealth);
+            expect(totalShield(p)).toBeLessThanOrEqual(LIMITS.maxShield);
+            expect(p.loadout).toHaveLength(10);
+          }
+          if (s.phase === 'planning') {
+            for (const p of s.players) expect(p.health).toBeGreaterThanOrEqual(1);
+          }
+        }
+        // Hazards never reduce health below 1.
+        for (const e of m.events) {
+          if (e.type === 'HAZARD_TRIGGERED') {
+            for (const f of e.effects) expect(f.healthAfter).toBeGreaterThanOrEqual(1);
+            expect(e.round % 5).toBe(0);
+          }
+          if (e.type === 'HAZARD_WARNING') expect(e.onRound % 5).toBe(0);
+        }
+        // Sudden death happens at most once and only through SUDDEN_DEATH.
+        expect(m.events.filter((e) => e.type === 'SUDDEN_DEATH').length).toBeLessThanOrEqual(1);
+        // Hazard warnings only appear in the round before a hazard round.
+        for (const s of m.states) {
+          if (s.hazardWarning !== null) expect(s.hazardWarning.onRound).toBe(s.round + 1);
+        }
+      }),
+      RUNS,
+    );
+  });
+
+  it('is deterministic with hazards, modes and combos for the same seed', async () => {
+    await fc.assert(
+      fc.property(charsArb, arenaArb, modeArb, seedArb, (chars, arena, mode, seed) => {
+        const a = play21(chars, arena, mode, seed);
+        const b = play21(chars, arena, mode, seed);
+        expect(b.events).toEqual(a.events);
+        expect(b.draws).toEqual(a.draws);
+        expect(b.states).toEqual(a.states);
+      }),
+      RUNS,
+    );
+  });
+
+  it('loadout enforcement: only hand actions are available and others are rejected', async () => {
+    await fc.assert(
+      fc.property(charsArb, seedArb, (chars, seed) => {
+        const state = createInitialState(chars);
+        for (const p of PLAYERS) {
+          const hand = state.players[p].loadout;
+          for (const a of getActionAvailability(state, p)) {
+            if (!hand.includes(a.actionId)) {
+              expect(a.available).toBe(false);
+              const v = validateAction(state, p, { actionId: a.actionId });
+              expect(v.ok).toBe(false);
+            }
+          }
+          for (const id of hand) expect(ACTION_IDS).toContain(id);
+          expect(DRAFT_POOL.filter((id) => hand.includes(id))).toHaveLength(7);
+        }
+        const m = play21(chars, 'moonlit_plains', 'standard', seed);
+        m.states.forEach((s, i) => {
+          const acts = m.actions[Math.floor(i / 2)];
+          if (acts === undefined || i % 2 !== 0) return;
+          PLAYERS.forEach((p) => {
+            expect(s.players[p].loadout).toContain(acts[p].actionId);
+          });
+        });
+      }),
+      RUNS,
+    );
+  });
+
+  it('clients cannot submit hesitate, but the server auto-lock resolves with no effect', () => {
+    const s = createInitialState(['pyromancer', 'frost_witch']);
+    const raw = hesitateAction();
+    expect(validateAction(s, 0, raw as SubmittedAction)).toEqual({
+      ok: false,
+      reason: 'unknown_action',
+    });
+    const r = resolveRound(s, [raw, raw], createSeededRandom('h'));
+    expect(r.state.players.map((p) => p.health)).toEqual([100, 100]);
+    expect(r.state.players.map((p) => p.mana)).toEqual([5, 5]);
   });
 });

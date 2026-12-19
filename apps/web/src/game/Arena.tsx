@@ -9,17 +9,31 @@ import { CharacterArt } from '../ui/common/CharacterArt';
 import { sideOf, type Side } from './choreography';
 import { modelFromView } from './model';
 import type { ArenaController } from './types';
+import type { Insets, StageMode } from './stageFrame';
 
 export interface ArenaResolution {
   seq: number;
   resolution: RoundResolutionView;
 }
 
+/**
+ * Framing hint from the battle UI (defined in stageFrame.ts). `choose`: the drawer is open and the
+ * stage is slightly reduced. `watch`: a resolution is playing and the stage fills the area.
+ */
+export type { StageMode } from './stageFrame';
+
 export interface ArenaProps {
   view: MatchView;
   resolution: ArenaResolution | null;
   viewerSlot: Slot;
   reducedMotion: boolean;
+  /**
+   * Battle phase framing: 'choose' leaves room for the HUD and card drawer, 'watch' scales the
+   * stage to fill the area. Omitted = automatic: choose, but watch while a resolution plays.
+   */
+  stageMode?: StageMode;
+  /** CSS px the HUD / drawer cover on each edge of the arena (defaults: slim top bar only). */
+  stageInsets?: Insets;
   onResolutionDone?: (seq: number) => void;
 }
 
@@ -30,6 +44,8 @@ export function Arena({
   resolution,
   viewerSlot,
   reducedMotion,
+  stageMode,
+  stageInsets,
   onResolutionDone,
 }: ArenaProps) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -37,6 +53,7 @@ export function Arena({
   const controllerRef = useRef<ArenaController | null>(null);
   const viewRef = useRef(view);
   const reducedRef = useRef(reducedMotion);
+  const stageRef = useRef({ mode: stageMode ?? null, insets: stageInsets });
   const queueRef = useRef<Promise<void>>(Promise.resolve());
   const lastSeqRef = useRef<number>(resolution?.seq ?? 0);
   const doneRef = useRef(onResolutionDone);
@@ -59,6 +76,8 @@ export function Arena({
       .then((m) =>
         m.createArenaController(container, {
           reducedMotion: reducedRef.current,
+          stageMode: stageRef.current.mode,
+          ...(stageRef.current.insets ? { stageInsets: stageRef.current.insets } : {}),
           onSfx: (id) => {
             audioRef.current?.playSfx(id);
           },
@@ -89,6 +108,15 @@ export function Arena({
     reducedRef.current = reducedMotion;
     controllerRef.current?.setReducedMotion(reducedMotion);
   }, [reducedMotion]);
+
+  const insetKey = stageInsets
+    ? `${String(stageInsets.top)},${String(stageInsets.right)},${String(stageInsets.bottom)},${String(stageInsets.left)}`
+    : '';
+  useEffect(() => {
+    stageRef.current = { mode: stageMode ?? null, insets: stageInsets };
+    controllerRef.current?.setStageMode?.(stageMode ?? null, stageInsets);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- insets are keyed by value (insetKey)
+  }, [stageMode, insetKey, mode]);
 
   // Idle state: follow the authoritative view whenever nothing is animating.
   useEffect(() => {
@@ -125,7 +153,7 @@ export function Arena({
   }, [mode, resolution]);
 
   return (
-    <div className="arena" data-testid="arena" data-mode={mode}>
+    <div className="arena" data-testid="arena" data-mode={mode} data-stage={stageMode ?? 'auto'}>
       <div className="arena__canvas" ref={containerRef} aria-hidden={mode === 'fallback'} />
       {mode === 'fallback' && (
         <ArenaFallback view={view} resolution={resolution} viewerSlot={viewerSlot} />

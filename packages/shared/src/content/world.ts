@@ -192,7 +192,7 @@ export const PASSIVE_DISPLAY: Readonly<Record<PassiveId, PassiveDisplay>> = {
     stackLabel: 'Charge',
     maxStacks: 3,
     glyph: '⚡',
-    rule: 'Each Lightning attack that lands grants 1 Charge (max 3). A Lightning attack cast with 3 Charge deals +6 damage and spends all Charge.',
+    rule: 'Each Lightning attack that lands grants 1 Charge (max 3). A Lightning attack cast with 3 Charge deals +8 damage and spends all Charge.',
   },
   soul_harvest: {
     name: 'Soul Harvest',
@@ -206,7 +206,7 @@ export const PASSIVE_DISPLAY: Readonly<Record<PassiveId, PassiveDisplay>> = {
     stackLabel: null,
     maxStacks: null,
     glyph: '⛰️',
-    rule: 'Stone Wall grants 18 shield. Once per match, when damage leaves you with 1 to 30 health, gain a 6 shield until the end of the next round.',
+    rule: 'Stone Wall grants 18 shield. Once per match, when damage leaves you with 1 to 30 health, gain a 4 shield until the end of the next round.',
   },
   elusive_presence: {
     name: 'Elusive Presence',

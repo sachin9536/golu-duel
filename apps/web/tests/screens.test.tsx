@@ -1,3 +1,4 @@
+import { recommendedPicks } from '../src/ui/spellbook/logic';
 import { fireEvent, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { LeaderboardView, MatchSummary } from '@golu/shared';
@@ -43,6 +44,7 @@ describe('Lobby', () => {
       arenaId: 'storm_temple' as const,
       joinedSlots: [2 as const],
       round: 1,
+      options: { mode: 'standard' as const, turnSeconds: null },
     };
     const j = renderApp(<Lobby />, {
       state: authedState({ lobby: makeLobby({ openMatch: open }) }),
@@ -109,7 +111,11 @@ describe('CharacterSelect', () => {
     renderApp(<CharacterSelect view={view} />, { client });
     fireEvent.click(screen.getByTestId('ready-toggle'));
     await waitFor(() => {
-      expect(client.setReady).toHaveBeenCalledWith(view.matchId, true);
+      expect(client.setReady).toHaveBeenCalledWith(
+        view.matchId,
+        true,
+        recommendedPicks('pyromancer'),
+      );
     });
     fireEvent.click(screen.getByTestId('leave-match'));
     await waitFor(() => {

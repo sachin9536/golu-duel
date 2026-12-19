@@ -10,6 +10,7 @@ import { Frame } from '../common/Frame';
 import { GameButton } from '../common/GameButton';
 import { Icon } from '../common/Icon';
 import { TauntManager } from './TauntManager';
+import { vibrate, vibrationSupported } from './vibration';
 
 const MOTION_LABEL: Record<ReducedMotionPref, string> = {
   system: 'Auto',
@@ -293,6 +294,30 @@ export function Settings() {
             }}
           />
         </label>
+        <label className="check check--big toggle toggle--sound">
+          <input
+            type="checkbox"
+            data-testid="settings-vibration"
+            checked={s.vibration}
+            onChange={(e) => {
+              changeSettings({ vibration: e.target.checked });
+              vibrate(e.target.checked, 40);
+            }}
+          />
+          <span className="check__lever" aria-hidden="true" />
+          <span className="toggle__text">
+            Vibration
+            <b className={`toggle__state${s.vibration ? '' : ' is-off'}`}>
+              {s.vibration ? 'ON' : 'OFF'}
+            </b>
+          </span>
+        </label>
+        <p className="muted" data-testid="settings-vibration-note">
+          Buzzes on big hits.{' '}
+          {vibrationSupported()
+            ? 'Works on Android phones.'
+            : 'This device does not support vibration. iPhone Safari never does; Android Chrome does.'}
+        </p>
         <p className="muted">
           Dialogue text always appears on screen, even when sound is muted or no voice clips are
           installed.

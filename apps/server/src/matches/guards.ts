@@ -8,13 +8,20 @@ import {
   ACTION_IDS,
   ARENA_IDS,
   CHARACTER_IDS,
+  DRAFT_POOL,
+  HESITATE_ID,
+  MATCH_MODES,
   normalizeState,
+  isValidLoadout,
   type ActionCategory,
   type ActionId,
   type ArenaId,
   type CharacterId,
   type CombatEvent,
+  type MatchMode,
+  type MatchOptions,
   type MatchState,
+  type RoundSubmission,
   type SubmittedAction,
 } from '@golu/combat-engine';
 
@@ -43,6 +50,35 @@ export function parseSubmittedAction(v: unknown): SubmittedAction | null {
   if (!isRecord(v) || !isActionId(v.actionId)) return null;
   const prediction = isActionCategory(v.prediction) ? v.prediction : null;
   return { actionId: v.actionId, prediction };
+}
+
+/**
+ * Reads a stored commitment for resolution: like parseSubmittedAction, but also understands the
+ * server-written `hesitate` auto-lock (turn timer). Never used for client input.
+ */
+export function parseStoredAction(v: unknown): RoundSubmission | null {
+  if (isRecord(v) && v.actionId === HESITATE_ID) return { actionId: HESITATE_ID, prediction: null };
+  return parseSubmittedAction(v);
+}
+
+/** Reads matches.options_json; `{}` (rows from before 2.1.0) means standard mode, no timer. */
+export function parseMatchOptions(v: unknown): MatchOptions {
+  const rec = isRecord(v) ? v : {};
+  const mode: MatchMode = (MATCH_MODES as readonly unknown[]).includes(rec.mode)
+    ? (rec.mode as MatchMode)
+    : 'standard';
+  return { mode, turnSeconds: rec.turnSeconds === 30 ? 30 : null };
+}
+
+/** Reads match_players.loadout_json: the 7 saved picks, or null when none (or corrupt). */
+export function parseLoadout(v: unknown): ActionId[] | null {
+  if (!Array.isArray(v) || !v.every(isActionId)) return null;
+  return isValidLoadout(v) ? [...v] : null;
+}
+
+/** The draft picks inside a state hand: every draft-pool action, in hand order. */
+export function draftPicksOf(hand: readonly ActionId[]): ActionId[] {
+  return hand.filter((a) => DRAFT_POOL.includes(a));
 }
 
 function isPlayerState(v: unknown, index: number): boolean {

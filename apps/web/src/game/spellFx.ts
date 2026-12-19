@@ -31,6 +31,8 @@ export interface BannerStyle {
   size?: number;
   y?: number;
   holdMs?: number;
+  /** Side-remark banner (DODGED!, combo...): dropped when another banner is already queued. */
+  transient?: boolean;
 }
 
 /** What the effect helpers need from the scene (kept narrow so effects stay decoupled). */

@@ -50,6 +50,14 @@ async function finishMatch(
           ? (['fireball', 'water_surge'] as const)
           : (['water_surge', 'fireball'] as const);
     await Promise.all([d.alice.submit(matchId, 1, a), d.bob.submit(matchId, 1, b)]);
+    if (how === 'draw') {
+      // A first double knockout goes to sudden death; a second one is the draw.
+      await d.alice.waitFor(
+        'round:resolved',
+        (p) => p.matchId === matchId && p.resolution.round === 1,
+      );
+      await Promise.all([d.alice.submit(matchId, 2, a), d.bob.submit(matchId, 2, b)]);
+    }
   }
   await d.alice.waitFor('match:finished', (p) => p.matchId === matchId);
   expect(d.alice.events('match:finished').length).toBe(wasFinished + 1);

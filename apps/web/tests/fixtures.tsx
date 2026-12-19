@@ -60,6 +60,7 @@ export function player(slot: Slot, over: Partial<MatchPlayerView> = {}): MatchPl
     rematchRequested: false,
     catSkin: 'classic',
     combat: combatant(characterId),
+    loadout: null,
     ...over,
   };
 }
@@ -69,7 +70,13 @@ export function makeView(over: Partial<MatchView> = {}): MatchView {
   return {
     matchId: '11111111-1111-4111-8111-111111111111',
     status: 'active',
-    rulesVersion: '2.0.0',
+    rulesVersion: '2.1.0',
+    options: { mode: 'standard', turnSeconds: null },
+    maxHealth: 100,
+    suddenDeath: false,
+    hazardWarning: null,
+    roundDeadline: null,
+    yourLoadout: null,
     stateVersion: 1,
     round: 1,
     phase: 'planning',

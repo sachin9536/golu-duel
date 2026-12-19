@@ -4,6 +4,7 @@
  * pending action and raw state internals are never copied.
  */
 import {
+  MODES,
   getActionAvailability,
   totalShield,
   type ArenaId,
@@ -27,7 +28,10 @@ import {
   type Slot,
 } from '@golu/shared';
 import {
+  draftPicksOf,
   parseActionCounts,
+  parseLoadout,
+  parseMatchOptions,
   parseMatchState,
   parseSubmittedAction,
   isArenaId,
@@ -116,12 +120,17 @@ export function buildMatchView(bundle: MatchBundle, viewerId: string, ctx: ViewC
         rematchRequested: false,
         catSkin: user?.catSkin ?? DEFAULT_CAT_SKIN,
         combat: null,
+        loadout: null,
         joined: false,
       };
     }
     const user = bundle.users.find((u) => u.id === row.userId);
     const lockedAt = slot === 1 ? round?.p1LockedAt : round?.p2LockedAt;
     const combatState = state?.players[slot === 1 ? 0 : 1];
+    // Loadouts are private to their owner during setup and public once the match is active.
+    let loadout: MatchPlayerView['loadout'] = null;
+    if (combatState) loadout = draftPicksOf(combatState.loadout);
+    else if (slot === yourSlot) loadout = parseLoadout(row.loadoutJson);
     return {
       slot,
       userId: row.userId,
@@ -134,11 +143,13 @@ export function buildMatchView(bundle: MatchBundle, viewerId: string, ctx: ViewC
       rematchRequested: row.rematchRequested,
       catSkin: user?.catSkin ?? DEFAULT_CAT_SKIN,
       combat: combatState ? combatantView(combatState) : null,
+      loadout,
       joined: true,
     };
   };
   const first = playerView(1);
   if (first === null) throw new Error('unreachable');
+  const second = playerView(2);
 
   const ownAction = yourSlot === 1 ? round?.p1Action : round?.p2Action;
   const yourLockedAction = planning ? (parseSubmittedAction(ownAction)?.actionId ?? null) : null;
@@ -147,6 +158,10 @@ export function buildMatchView(bundle: MatchBundle, viewerId: string, ctx: ViewC
     : null;
   const yourTaunted = yourSlot === 1 ? round?.p1Taunted : round?.p2Taunted;
 
+  const options = state?.options ?? parseMatchOptions(match.optionsJson);
+  const yourPlayer = state?.players[yourSlot === 1 ? 0 : 1];
+  const hand = yourPlayer?.loadout ?? [];
+  const deadline = planning ? (round.deadlineAt ?? null) : null;
   const phase: MatchView['phase'] =
     match.status === 'setup' ? 'setup' : match.status === 'active' ? 'planning' : 'finished';
 
@@ -158,14 +173,22 @@ export function buildMatchView(bundle: MatchBundle, viewerId: string, ctx: ViewC
     round: match.currentRound,
     phase,
     yourSlot,
+    options,
+    maxHealth: state?.maxHealth ?? MODES[options.mode].maxHealth,
+    hazardWarning: planning ? (state?.hazardWarning ?? null) : null,
+    suddenDeath: state?.suddenDeath ?? false,
+    roundDeadline: deadline?.toISOString() ?? null,
+    yourLoadout: (yourSlot === 1 ? first : second)?.loadout ?? null,
     arena: { id: arenaIdOf(match.arenaId, state?.arenaId) },
     roundEvent: planning ? (state?.roundEvent ?? null) : null,
-    players: [first, playerView(2)],
+    players: [first, second],
     yourLockedAction,
     yourLockedPrediction,
     availableActions:
       planning && state?.phase === 'planning'
-        ? getActionAvailability(state, yourSlot === 1 ? 0 : 1)
+        ? getActionAvailability(state, yourSlot === 1 ? 0 : 1).filter((a) =>
+            hand.includes(a.actionId),
+          )
         : [],
     yourTauntUsed: planning && yourTaunted === true,
     lastResolution: bundle.lastResolved
@@ -266,6 +289,7 @@ export function buildLobbyState(
       arenaId: isArenaId(open.match.arenaId) ? open.match.arenaId : null,
       joinedSlots: open.players.map((p) => toSlot(p.slot)),
       round: open.match.currentRound,
+      options: parseMatchOptions(open.match.optionsJson),
     };
   }
   return { players, openMatch, lastFinishedMatchId };

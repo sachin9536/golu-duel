@@ -12,6 +12,8 @@ export interface UiSettings {
   effectsVolume: number;
   dialogueVolume: number;
   catSkin: CatSkin;
+  /** Phone vibration on big hits (Android only). */
+  vibration: boolean;
 }
 
 export const DEFAULT_SETTINGS: UiSettings = {
@@ -22,6 +24,7 @@ export const DEFAULT_SETTINGS: UiSettings = {
   effectsVolume: 0.8,
   dialogueVolume: 0.8,
   catSkin: DEFAULT_CAT_SKIN,
+  vibration: true,
 };
 
 const STORAGE_KEY = 'golu.ui-prefs';
@@ -39,6 +42,7 @@ export function mergeSettings(base: UiSettings, patch: SettingsPatch): UiSetting
     effectsVolume: clamp01(patch.effectsVolume, base.effectsVolume),
     dialogueVolume: clamp01(patch.dialogueVolume, base.dialogueVolume),
     catSkin: patch.catSkin ?? base.catSkin,
+    vibration: patch.vibration ?? base.vibration,
   };
 }
 
@@ -54,6 +58,7 @@ export function loadLocalSettings(): UiSettings {
       ...(rm === 'system' || rm === 'on' || rm === 'off' ? { reducedMotion: rm } : {}),
       ...(typeof parsed.masterMuted === 'boolean' ? { masterMuted: parsed.masterMuted } : {}),
       ...(typeof parsed.masterVolume === 'number' ? { masterVolume: parsed.masterVolume } : {}),
+      ...(typeof parsed.vibration === 'boolean' ? { vibration: parsed.vibration } : {}),
       ...(isCatSkin(parsed.catSkin) ? { catSkin: parsed.catSkin } : {}),
       ...(typeof parsed.musicVolume === 'number' ? { musicVolume: parsed.musicVolume } : {}),
       ...(typeof parsed.effectsVolume === 'number' ? { effectsVolume: parsed.effectsVolume } : {}),

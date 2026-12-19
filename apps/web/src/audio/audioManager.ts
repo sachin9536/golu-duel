@@ -131,6 +131,11 @@ export class AudioManager {
     if (id) this.playSfx(id, delayMs);
   }
 
+  /** Short alias for playCue, used by the UI (e.g. `audio.cue('timer_tick')`). */
+  cue(name: string, delayMs = 0): void {
+    this.playCue(name, delayMs);
+  }
+
   private setHidden(hidden: boolean): void {
     this.hidden = hidden;
     this.applyMusicGain();

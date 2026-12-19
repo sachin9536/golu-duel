@@ -33,6 +33,7 @@ function player(userId: string, slot: number, characterId: string): MatchPlayerR
     damageDealt: 0,
     damageReceived: 0,
     actionCounts: {},
+    loadoutJson: null,
   };
 }
 
@@ -56,6 +57,7 @@ function bundle(): MatchBundle {
     stateAfter: null,
     createdAt: now,
     resolvedAt: null,
+    deadlineAt: null,
   };
   return {
     match: {
@@ -68,6 +70,7 @@ function bundle(): MatchBundle {
       endReason: null,
       rulesVersion: '2.0.0',
       arenaId: 'storm_temple',
+      optionsJson: {},
       currentRound: 1,
       stateVersion: 1,
       stateJson: state,
@@ -122,7 +125,13 @@ describe('buildMatchView', () => {
     expect(json).not.toContain('prediction"');
     // The opponent's chosen action appears nowhere in the opponent-facing view except as a
     // catalogue entry in their own availableActions list.
-    expect(JSON.stringify({ ...opp, availableActions: [] })).not.toContain('lightning_bolt');
+    // (Loadouts are public once a match is active, so they are excluded as well.)
+    const hidden = {
+      ...opp,
+      availableActions: [],
+      players: opp.players.map((p) => p && { ...p, loadout: null }),
+    };
+    expect(JSON.stringify(hidden)).not.toContain('lightning_bolt');
     expect(Object.keys(opp.players[0].combat ?? {}).sort()).toEqual(
       [
         'billiCompanion',

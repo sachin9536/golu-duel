@@ -1,9 +1,19 @@
 /** Turns authoritative CombatEvents into readable sentences. Numbers come only from the events. */
-import type { ActionId, CombatEvent, DamageModifier, StatusId } from '@golu/combat-engine';
+import type {
+  CombatEvent,
+  DamageModifier,
+  RoundActionId,
+  ShieldSource,
+  StatusId,
+} from '@golu/combat-engine';
 import {
   ACTION_DISPLAY,
   BILLI_OUTCOME_DISPLAY,
   CATEGORY_DISPLAY,
+  COMBO_DISPLAY,
+  HAZARD_DISPLAY,
+  HESITATE_DISPLAY,
+  SUDDEN_DEATH_DISPLAY,
   PASSIVE_DISPLAY,
   ROUND_EVENT_DISPLAY,
   STATUS_DISPLAY,
@@ -30,6 +40,7 @@ const MODIFIER_LABEL: Record<Extract<DamageModifier, { kind: 'flat' }>['source']
   frozen_focus: 'Frozen Focus',
   charged_energy: 'Charged Energy',
   elusive: 'Elusive Presence',
+  combo: 'combo',
 };
 
 export function formatModifier(m: DamageModifier): string {
@@ -48,16 +59,23 @@ function statusName(id: StatusId): string {
 
 export function formatEvent(e: CombatEvent, names: PlayerNames): LogLine {
   const n = (p: 0 | 1): string => names[p];
-  const act = (id: ActionId | 'unbreakable' | 'healing_spring'): string =>
-    id === 'unbreakable'
-      ? 'Unbreakable'
-      : id === 'healing_spring'
-        ? 'Healing Spring'
-        : ACTION_DISPLAY[id].name;
+  const act = (id: RoundActionId | ShieldSource | 'healing_spring'): string => {
+    if (id === 'unbreakable') return 'Unbreakable';
+    if (id === 'healing_spring') return 'Healing Spring';
+    if (id === 'royal_decree') return HAZARD_DISPLAY.royal_decree.name;
+    if (id === 'hesitate') return HESITATE_DISPLAY.name;
+    return ACTION_DISPLAY[id].name;
+  };
   switch (e.type) {
     case 'ROUND_RESOLUTION_STARTED':
       return { text: `Round ${e.round} resolves`, tone: 'info', minor: true };
     case 'ACTION_REVEALED':
+      if (e.actionId === 'hesitate')
+        return {
+          text: `${HESITATE_DISPLAY.glyph} ${n(e.player)} ran out of time and hesitated`,
+          tone: 'info',
+          minor: false,
+        };
       return {
         text: `${n(e.player)} used ${act(e.actionId)}${e.prediction !== null ? ` and guessed ${CATEGORY_DISPLAY[e.prediction].name}` : ''}`,
         tone: 'action',
@@ -262,6 +280,49 @@ export function formatEvent(e: CombatEvent, names: PlayerNames): LogLine {
       return {
         text: `${n(e.player)} reflected ${n(e.attacker)}'s ${act(e.reflectedActionId)} for ${e.damage} damage back`,
         tone: 'defence',
+        minor: false,
+      };
+    case 'HAZARD_WARNING': {
+      const h = HAZARD_DISPLAY[e.hazardId];
+      return {
+        text: `${h.glyph} ${h.name} next round: ${h.warning}`,
+        tone: 'info',
+        minor: false,
+      };
+    }
+    case 'HAZARD_TRIGGERED': {
+      const h = HAZARD_DISPLAY[e.hazardId];
+      const hurt = e.effects.filter((x) => x.healthDamage > 0 || x.absorbedByShield > 0);
+      const detail = [
+        ...hurt.map(
+          (x) =>
+            `${n(x.player)} took ${x.damage}${x.absorbedByShield > 0 ? ` (${x.absorbedByShield} absorbed)` : ''}`,
+        ),
+        ...e.effects
+          .filter((x) => x.shieldGained > 0)
+          .map((x) => `${n(x.player)} gained ${x.shieldGained} shield`),
+        ...e.effects
+          .filter((x) => x.status !== null)
+          .map((x) => (x.status ? `${n(x.player)} is ${statusName(x.status)}` : '')),
+      ];
+      return {
+        text: `${h.glyph} ${h.name}!${detail.length > 0 ? ` ${detail.join('; ')}` : ''}`,
+        tone: 'damage',
+        minor: false,
+      };
+    }
+    case 'COMBO_TRIGGERED': {
+      const c = COMBO_DISPLAY[e.combo];
+      return {
+        text: `${c.glyph} ${c.name}! ${n(e.attacker)}'s combo hit ${n(e.target)} for +${e.bonus}`,
+        tone: 'damage',
+        minor: false,
+      };
+    }
+    case 'SUDDEN_DEATH':
+      return {
+        text: `${SUDDEN_DEATH_DISPLAY.glyph} Sudden Death! ${SUDDEN_DEATH_DISPLAY.banner}`,
+        tone: 'result',
         minor: false,
       };
     case 'PASSIVE_TRIGGERED': {

@@ -1,5 +1,13 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
-import { USERS, checkLayout, login, pickAndLock, playToResult, roundText } from './helpers.js';
+import {
+  USERS,
+  checkLayout,
+  login,
+  pickAndLock,
+  playToResult,
+  readyUp,
+  roundText,
+} from './helpers.js';
 
 // One serial story with two isolated browser contexts (two devices).
 test.describe.configure({ mode: 'serial' });
@@ -68,9 +76,9 @@ test('create / join, character selection and ready', async () => {
     buttons: ['ready-toggle'],
   });
 
-  await a.getByTestId('ready-toggle').click();
+  await readyUp(a);
   await expect(b.getByTestId('player-status-1')).toHaveAttribute('data-ready', 'true');
-  await b.getByTestId('ready-toggle').click();
+  await readyUp(b);
   await expect(a.getByTestId('battle-screen')).toBeVisible();
   await expect(b.getByTestId('battle-screen')).toBeVisible();
 });

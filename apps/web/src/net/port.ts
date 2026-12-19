@@ -7,6 +7,7 @@ import type {
   CharacterSelectPayload,
   ClientToServerEvents,
   LobbySnapshot,
+  MatchCreatePayload,
   MatchRefPayload,
   MatchView,
   PlayerReadyPayload,
@@ -31,7 +32,7 @@ export interface SocketPort {
   close: () => void;
   lobbyJoin: () => Promise<AckResponse<LobbySnapshot>>;
   matchReconnect: () => Promise<AckResponse<LobbySnapshot>>;
-  matchCreate: () => Promise<AckResponse<MatchView>>;
+  matchCreate: (p?: MatchCreatePayload) => Promise<AckResponse<MatchView>>;
   matchJoin: (p: MatchRefPayload) => Promise<AckResponse<MatchView>>;
   matchLeave: (p: MatchRefPayload) => Promise<AckResponse>;
   characterSelect: (p: CharacterSelectPayload) => Promise<AckResponse<MatchView>>;
@@ -87,7 +88,7 @@ export function createSocketPort(): SocketPort {
     },
     lobbyJoin: () => t().emitWithAck('lobby:join', {}),
     matchReconnect: () => t().emitWithAck('match:reconnect', {}),
-    matchCreate: () => t().emitWithAck('match:create', {}),
+    matchCreate: (p) => t().emitWithAck('match:create', p ?? {}),
     matchJoin: (p) => t().emitWithAck('match:join', p),
     matchLeave: (p) => t().emitWithAck('match:leave', p),
     characterSelect: (p) => t().emitWithAck('character:select', p),

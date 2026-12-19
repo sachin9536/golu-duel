@@ -4,43 +4,49 @@
  */
 import { ARENAS, ROUND_EVENT_CONFIG } from './arenas.js';
 import {
-  ACTIONS,
   BILLI_OUTCOME_TABLE,
   BLUFFS,
   CHARACTERS,
+  COMBOS,
   INTERACTIONS,
   LIMITS,
+  MODES,
   PASSIVES,
   PREDICTION,
+  getRoundActionConfig,
 } from './config.js';
 import {
+  absorbWithShields,
+  addShield,
   clamp,
   cloneState,
   getStatus,
   hasStatus,
   opponentOf,
   roundHalfUp,
-  totalShield,
 } from './helpers.js';
 import { createRecordingRandom } from './random.js';
 import { normalizeState } from './state.js';
 import type {
   ActionCategory,
   ActionId,
+  ComboId,
   CombatEvent,
   DamageModifier,
+  MatchOutcome,
   MatchState,
   PassiveId,
   PlayerIndex,
   PlayerState,
   RandomSource,
+  RoundActionId,
   RoundResolution,
+  RoundSubmission,
   ShieldSource,
   StatusId,
-  SubmittedAction,
 } from './types.js';
 import { CombatRuleError } from './types.js';
-import { getEffectiveManaCost, validateAction } from './validation.js';
+import { getEffectiveManaCost, validateRoundAction } from './validation.js';
 
 const PLAYERS: readonly PlayerIndex[] = [0, 1];
 
@@ -48,46 +54,6 @@ interface PendingHeal {
   player: PlayerIndex;
   source: ActionId | 'healing_spring';
   amount: number;
-}
-
-/** Adds a shield instance, truncated so the combined shield never exceeds the cap. */
-function addShield(
-  p: PlayerState,
-  baseAmount: number,
-  expiresAfterRound: number,
-  source: ShieldSource,
-  events: CombatEvent[],
-  bonus: number,
-): void {
-  const requested = baseAmount + bonus;
-  const room = Math.max(0, LIMITS.maxShield - totalShield(p));
-  const amount = Math.min(requested, room);
-  if (amount > 0) p.shields.push({ amount, expiresAfterRound, source });
-  events.push({
-    type: 'SHIELD_GAINED',
-    player: p.index,
-    source,
-    amount,
-    requested,
-    expiresAfterRound,
-    shieldTotal: totalShield(p),
-  });
-}
-
-/** Absorbs damage from shields, soonest-expiring first. Returns the absorbed amount. */
-function absorbWithShields(p: PlayerState, damage: number): number {
-  let remaining = damage;
-  const order = p.shields
-    .map((s, i) => ({ s, i }))
-    .sort((a, b) => a.s.expiresAfterRound - b.s.expiresAfterRound || a.i - b.i);
-  for (const { s } of order) {
-    if (remaining <= 0) break;
-    const take = Math.min(s.amount, remaining);
-    s.amount -= take;
-    remaining -= take;
-  }
-  p.shields = p.shields.filter((s) => s.amount > 0);
-  return damage - remaining;
 }
 
 function removeStatus(
@@ -101,7 +67,8 @@ function removeStatus(
   events.push({ type: 'STATUS_REMOVED', player: p.index, status, reason });
 }
 
-function incrementActionCount(p: PlayerState, actionId: ActionId): void {
+function incrementActionCount(p: PlayerState, actionId: RoundActionId): void {
+  if (actionId === 'hesitate') return;
   p.stats.actionCounts[actionId] = (p.stats.actionCounts[actionId] ?? 0) + 1;
 }
 
@@ -121,13 +88,16 @@ interface Hit {
   total: number;
   consumeFrozen: boolean;
   consumeSoaked: boolean;
+  /** Burning consumed by an Overload or Steam combo. */
+  consumeBurning: boolean;
+  combo: { id: ComboId; bonus: number } | null;
   consumedGuard: boolean;
   healthDamage: number;
 }
 
 export function resolveRound(
   rawInput: MatchState,
-  actions: readonly [SubmittedAction, SubmittedAction],
+  actions: readonly [RoundSubmission, RoundSubmission],
   rng: RandomSource,
 ): RoundResolution {
   // 1–2. Load canonical state (upgrading v1 states) and revalidate both actions against it.
@@ -136,7 +106,7 @@ export function resolveRound(
   }
   const input = normalizeState(rawInput);
   for (const i of PLAYERS) {
-    const v = validateAction(input, i, actions[i]);
+    const v = validateRoundAction(input, i, actions[i]);
     if (!v.ok) throw new CombatRuleError(v.reason, `Player ${i} action rejected: ${v.reason}`);
   }
 
@@ -147,12 +117,14 @@ export function resolveRound(
   const roundEvent = state.roundEvent;
   const events: CombatEvent[] = [];
   const random = createRecordingRandom(rng);
-  const ids: [ActionId, ActionId] = [actions[0].actionId, actions[1].actionId];
+  const ids: [RoundActionId, RoundActionId] = [actions[0].actionId, actions[1].actionId];
   const preds: [ActionCategory | null, ActionCategory | null] = [
     actions[0].prediction ?? null,
     actions[1].prediction ?? null,
   ];
-  const cfgs = [ACTIONS[ids[0]], ACTIONS[ids[1]]] as const;
+  const cfgs = [getRoundActionConfig(ids[0]), getRoundActionConfig(ids[1])] as const;
+  const maxHealth = state.maxHealth;
+  const chargeDivisor = MODES[state.options.mode].chargeDamageDivisor;
   const pl = (i: PlayerIndex): PlayerState => state.players[i];
   const passiveOf = (i: PlayerIndex): PassiveId => CHARACTERS[pl(i).characterId].passive;
   const snapStacks = (i: PlayerIndex): number => snapshot.players[i].passive.stacks;
@@ -202,7 +174,7 @@ export function resolveRound(
       });
     }
     if (cfg.cooldown > 0) p.cooldowns[cfg.id] = R + cfg.cooldown + 1;
-    incrementActionCount(p, cfg.id);
+    incrementActionCount(p, ids[i]);
   }
 
   // 4. Defensive setup: shields, dodge stance, Billi summon outcome, Decoy.
@@ -327,6 +299,8 @@ export function resolveRound(
     const modifiers: DamageModifier[] = [];
     let consumeFrozen = false;
     let consumeSoaked = false;
+    let consumeBurning = false;
+    let combo: { id: ComboId; bonus: number } | null = null;
     if (cfg.id === 'fireball' && hasStatus(targetSnap, 'frozen')) {
       modifiers.push({
         kind: 'percent',
@@ -342,6 +316,14 @@ export function resolveRound(
         value: cfg.soakedBonus + arena.soakedBonusExtra,
       });
       consumeSoaked = true;
+    }
+    for (const id of ['overload', 'shatter', 'steam'] as const) {
+      const c = COMBOS[id];
+      if (cfg.element !== c.element || !hasStatus(targetSnap, c.requires)) continue;
+      combo = { id, bonus: c.bonus };
+      modifiers.push({ kind: 'flat', source: 'combo', value: c.bonus });
+      if (c.requires === 'soaked') consumeSoaked = true;
+      else consumeBurning = true;
     }
     const arenaBonus = arena.elementDamage[cfg.element] ?? 0;
     if (arenaBonus !== 0) modifiers.push({ kind: 'flat', source: 'arena', value: arenaBonus });
@@ -404,6 +386,8 @@ export function resolveRound(
       total,
       consumeFrozen,
       consumeSoaked,
+      consumeBurning,
+      combo,
       consumedGuard,
       healthDamage: 0,
     });
@@ -425,11 +409,20 @@ export function resolveRound(
     dealtThisRound[hit.attacker] += healthDamage;
     receivedThisRound[hit.target] += healthDamage;
     batchDamage[hit.target] += healthDamage;
+    if (hit.combo !== null) {
+      events.push({
+        type: 'COMBO_TRIGGERED',
+        attacker: hit.attacker,
+        target: hit.target,
+        combo: hit.combo.id,
+        bonus: hit.combo.bonus,
+      });
+    }
     events.push({
       type: 'DAMAGE_DEALT',
       attacker: hit.attacker,
       target: hit.target,
-      actionId: ids[hit.attacker],
+      actionId: cfgs[hit.attacker].id,
       baseDamage: hit.base,
       modifiers: hit.modifiers,
       totalDamage: hit.total,
@@ -447,6 +440,7 @@ export function resolveRound(
     }
     if (hit.consumeFrozen) removeStatus(t, 'frozen', 'consumed', events);
     if (hit.consumeSoaked) removeStatus(t, 'soaked', 'consumed', events);
+    if (hit.consumeBurning) removeStatus(t, 'burning', 'consumed', events);
   }
   // Spell Reflection damage passes through shields.
   for (const i of PLAYERS) {
@@ -545,7 +539,7 @@ export function resolveRound(
       : heal.amount;
     if (cursed) removeStatus(p, 'cursed', 'consumed', events);
     const before = p.health;
-    p.health = Math.min(LIMITS.maxHealth, p.health + amount);
+    p.health = Math.min(maxHealth, p.health + amount);
     p.stats.healingDone += p.health - before;
     events.push({
       type: 'HEALED',
@@ -554,7 +548,7 @@ export function resolveRound(
       requested: heal.amount,
       amount,
       reducedByCurse: cursed,
-      healthAfter: clamp(p.health, 0, LIMITS.maxHealth),
+      healthAfter: clamp(p.health, 0, maxHealth),
     });
   }
   // Water Surge cleanses the caster's own Burning unless the Water Surge was countered.
@@ -644,7 +638,7 @@ export function resolveRound(
   }
   for (const i of PLAYERS) {
     const p = pl(i);
-    p.health = clamp(p.health, 0, LIMITS.maxHealth);
+    p.health = clamp(p.health, 0, maxHealth);
     p.mana = clamp(p.mana, 0, LIMITS.maxMana);
   }
 
@@ -658,7 +652,7 @@ export function resolveRound(
     const absorbed = absorbWithShields(p, dmg);
     const remaining = dmg - absorbed;
     const healthDamage = Math.min(remaining, p.health);
-    p.health = clamp(p.health - remaining, 0, LIMITS.maxHealth);
+    p.health = clamp(p.health - remaining, 0, maxHealth);
     p.stats.damageReceived += healthDamage;
     p.stats.shieldAbsorbed += absorbed;
     pl(burning.sourcePlayer).stats.damageDealt += healthDamage;
@@ -721,8 +715,8 @@ export function resolveRound(
   for (const i of PLAYERS) {
     const p = pl(i);
     const damageGain =
-      (Math.floor(dealtThisRound[i] / LIMITS.chargeDamageDivisor) +
-        Math.floor(receivedThisRound[i] / LIMITS.chargeDamageDivisor)) *
+      (Math.floor(dealtThisRound[i] / chargeDivisor) +
+        Math.floor(receivedThisRound[i] / chargeDivisor)) *
       chargeMultiplier;
     const outcome = predictions[i];
     const predictionGain = outcome?.correct ? PREDICTION.chargeReward * chargeMultiplier : 0;
@@ -751,13 +745,28 @@ export function resolveRound(
     }
   }
 
-  // 12. Win / draw after all simultaneous effects.
+  // 12. Win / draw after all simultaneous effects (§16.5: a first double knockout is sudden death).
   const down = [pl(0).health <= 0, pl(1).health <= 0] as const;
-  if (down[0] || down[1]) {
+  if (down[0] && down[1] && !state.suddenDeath) {
+    state.suddenDeath = true;
+    for (const i of PLAYERS) {
+      pl(i).health = 1;
+      pl(i).shields = [];
+    }
+    events.push({ type: 'SUDDEN_DEATH', round: R });
+  } else if (down[0] || down[1]) {
+    let outcome: MatchOutcome;
+    if (down[0] && down[1]) {
+      outcome =
+        dealtThisRound[0] === dealtThisRound[1]
+          ? { kind: 'draw' }
+          : { kind: 'win', winner: dealtThisRound[0] > dealtThisRound[1] ? 0 : 1 };
+    } else {
+      outcome = { kind: 'win', winner: down[0] ? 1 : 0 };
+    }
     state.phase = 'finished';
-    state.outcome =
-      down[0] && down[1] ? { kind: 'draw' } : { kind: 'win', winner: down[0] ? 1 : 0 };
-    events.push({ type: 'MATCH_ENDED', outcome: state.outcome });
+    state.outcome = outcome;
+    events.push({ type: 'MATCH_ENDED', outcome });
   }
 
   return { state, events, randomDraws: [...random.draws] };

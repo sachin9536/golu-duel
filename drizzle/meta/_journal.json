@@ -22,6 +22,13 @@
       "when": 1797598452365,
       "tag": "0002_add_match_arena",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797662892774,
+      "tag": "0003_add_match_options_timer",
+      "breakpoints": true
     }
   ]
 }

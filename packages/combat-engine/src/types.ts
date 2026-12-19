@@ -2,7 +2,7 @@
  * Core combat-engine types. Pure data: no classes, no I/O.
  * See docs/COMBAT_RULES.md (§14 for timing clarifications, §15 for rules 2.0.0).
  */
-import type { ArenaId, RoundEvent, RoundEventId } from './arenas.js';
+import type { ArenaId, HazardId, RoundEvent, RoundEventId } from './arenas.js';
 
 export const CHARACTER_IDS = [
   'pyromancer',
@@ -51,6 +51,11 @@ export const ACTION_IDS = [
 ] as const;
 export type ActionId = (typeof ACTION_IDS)[number];
 
+/** Server-only auto-lock action for the turn timer (COMBAT_RULES §16.6). Never a card, never client-submittable. */
+export const HESITATE_ID = 'hesitate' as const;
+/** Anything that can be revealed in a round: public actions plus the internal `hesitate`. */
+export type RoundActionId = ActionId | typeof HESITATE_ID;
+
 export type ActionGroup = 'spell' | 'defence' | 'signature' | 'golu_special' | 'ultimate' | 'bluff';
 
 /** Public action category used by prediction (COMBAT_RULES §15.5). */
@@ -94,7 +99,8 @@ export type ShieldSource =
   | 'billi_summon'
   | 'decoy_spell'
   | 'unbreakable'
-  | 'titans_bulwark';
+  | 'titans_bulwark'
+  | 'royal_decree';
 
 export interface ShieldInstance {
   amount: number;
@@ -141,6 +147,8 @@ export interface PlayerState {
   passive: PlayerPassiveState;
   /** Prediction may be attached on rounds >= this value (COMBAT_RULES §15.5). */
   predictionReadyOnRound: number;
+  /** Actions this player may submit (signature, ultimate, Banka Yadav and 7 picks; COMBAT_RULES §16.2). */
+  loadout: ActionId[];
   stats: PlayerStats;
 }
 
@@ -148,8 +156,42 @@ export type MatchPhase = 'planning' | 'finished';
 
 export type MatchOutcome = { kind: 'win'; winner: PlayerIndex } | { kind: 'draw' };
 
+export const MATCH_MODES = ['standard', 'quick'] as const;
+export type MatchMode = (typeof MATCH_MODES)[number];
+
+/** Creator-chosen match options (COMBAT_RULES §16.1). `turnSeconds` is enforced by the server only. */
+export interface MatchOptions {
+  mode: MatchMode;
+  turnSeconds: null | 30;
+}
+
+export interface HazardWarning {
+  hazardId: HazardId;
+  onRound: number;
+}
+
+/** Per-player summary of a hazard trigger. */
+export interface HazardEffect {
+  player: PlayerIndex;
+  damage: number;
+  absorbedByShield: number;
+  healthDamage: number;
+  healthAfter: number;
+  shieldGained: number;
+  status: StatusId | null;
+}
+
+export type ComboId = 'overload' | 'shatter' | 'steam';
+
 export interface MatchState {
   rulesVersion: string;
+  options: MatchOptions;
+  /** Per-match maximum (and starting) health: 100 standard, 60 quick. */
+  maxHealth: number;
+  /** Set during the round before a hazard round (null otherwise). */
+  hazardWarning: HazardWarning | null;
+  /** True once the match has gone into sudden death (COMBAT_RULES §16.5). */
+  suddenDeath: boolean;
   arenaId: ArenaId;
   /** Event of the current round (null on non-event rounds). */
   roundEvent: RoundEvent | null;
@@ -167,6 +209,9 @@ export interface SubmittedAction {
   prediction?: ActionCategory | null;
 }
 
+/** What `resolveRound` accepts: a client submission or the server's internal auto-lock (§16.6). */
+export type RoundSubmission = SubmittedAction | { actionId: typeof HESITATE_ID; prediction?: null };
+
 export type ActionRejectionReason =
   | 'match_finished'
   | 'unknown_action'
@@ -175,7 +220,8 @@ export type ActionRejectionReason =
   | 'insufficient_charge'
   | 'on_cooldown'
   | 'frozen_cannot_dodge'
-  | 'prediction_unavailable';
+  | 'prediction_unavailable'
+  | 'not_in_loadout';
 
 export type ActionValidation = { ok: true } | { ok: false; reason: ActionRejectionReason };
 
@@ -209,7 +255,8 @@ export type DamageModifier =
         | 'rising_flames'
         | 'frozen_focus'
         | 'charged_energy'
-        | 'elusive';
+        | 'elusive'
+        | 'combo';
       value: number;
     };
 
@@ -221,7 +268,7 @@ export type CombatEvent =
   | {
       type: 'ACTION_REVEALED';
       player: PlayerIndex;
-      actionId: ActionId;
+      actionId: RoundActionId;
       prediction: ActionCategory | null;
     }
   | {
@@ -308,6 +355,16 @@ export type CombatEvent =
   | { type: 'MATCH_ENDED'; outcome: MatchOutcome }
   | { type: 'ROUND_STARTED'; round: number; manaGained: [number, number] }
   | { type: 'ROUND_EVENT'; round: number; event: RoundEvent }
+  | { type: 'HAZARD_WARNING'; hazardId: HazardId; onRound: number }
+  | { type: 'HAZARD_TRIGGERED'; hazardId: HazardId; round: number; effects: HazardEffect[] }
+  | {
+      type: 'COMBO_TRIGGERED';
+      attacker: PlayerIndex;
+      target: PlayerIndex;
+      combo: ComboId;
+      bonus: number;
+    }
+  | { type: 'SUDDEN_DEATH'; round: number }
   | {
       type: 'EVENT_EFFECT';
       event: RoundEventId;

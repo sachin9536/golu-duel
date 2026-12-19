@@ -52,7 +52,7 @@ describe('migration 0002', () => {
     const applied = await t.pool.query(
       'select count(*)::int as n from drizzle.__drizzle_migrations',
     );
-    expect(applied.rows[0]).toEqual({ n: 3 });
+    expect(applied.rows[0]).toEqual({ n: 4 });
   });
 });
 
@@ -79,7 +79,7 @@ describe('arena', () => {
     expect(started.arena.id).toBe(view.arena.id);
     expect((await matchRow(view.matchId))?.stateJson).toMatchObject({
       arenaId: view.arena.id,
-      rulesVersion: '2.0.0',
+      rulesVersion: '2.1.0',
     });
   });
 
@@ -258,7 +258,11 @@ describe('v1 to v2 continuation', () => {
     v1.rulesVersion = '1.0.1';
     delete v1.arenaId;
     delete v1.roundEvent;
+    for (const key of ['options', 'maxHealth', 'hazardWarning', 'suddenDeath']) {
+      Reflect.deleteProperty(v1, key);
+    }
     for (const p of v1.players as Array<Record<string, unknown>>) {
+      delete p.loadout;
       delete p.passive;
       delete p.predictionReadyOnRound;
     }
@@ -282,7 +286,7 @@ describe('v1 to v2 continuation', () => {
     const resolved = await alice.waitFor('round:resolved');
     expect(resolved.resolution.events.some((e) => e.type === 'ATTACK_DODGED')).toBe(true);
     const state = (await matchRow(matchId))?.stateJson as MatchState;
-    expect(state).toMatchObject({ rulesVersion: '2.0.0', arenaId: 'moonlit_plains', round: 2 });
+    expect(state).toMatchObject({ rulesVersion: '2.1.0', arenaId: 'moonlit_plains', round: 2 });
     expect(state.players[0].passive).toBeDefined();
 
     // A finished v1 match is also readable (history/detail use the same parse path).
@@ -309,6 +313,11 @@ describe('cat skin', () => {
     expect(ok.body).toMatchObject({
       profile: { settings: { catSkin: 'frost', masterVolume: 0.4 } },
     });
+    // Vibration is a boolean preference.
+    expect((await patch({ settings: { vibration: 'yes' } })).status).toBe(400);
+    const vib = await patch({ settings: { vibration: false } });
+    expect(vib.status).toBe(200);
+    expect(vib.body).toMatchObject({ profile: { settings: { vibration: false } } });
     // Existing settings fields keep working.
     expect((await patch({ settings: { musicVolume: 0.3, masterMuted: false } })).status).toBe(200);
 

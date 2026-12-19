@@ -40,7 +40,7 @@ export function sfxForEvent(event: CombatEvent): SfxId | null {
     case 'ROUND_EVENT':
       return ROUND_EVENT_SFX[event.event.id];
     case 'ACTION_REVEALED':
-      return ULTIMATE_SFX[event.actionId] ?? null;
+      return event.actionId === 'hesitate' ? null : (ULTIMATE_SFX[event.actionId] ?? null);
     default:
       return null;
   }

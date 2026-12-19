@@ -92,6 +92,7 @@ export class ArenaBackdrop {
   private theme: ArenaTheme;
   private readonly sideColor: Partial<Record<Side, number>> = {};
   private animate = true;
+  private platformX = { left: 205, right: 595 };
 
   constructor(
     private readonly scene: Phaser.Scene,
@@ -108,6 +109,17 @@ export class ArenaBackdrop {
   /** Switches to another arena's scenery (no-op when it is already shown). */
   setArena(id: ArenaId): void {
     if (id === this.theme.id) return;
+    this.rebuild(id);
+  }
+
+  /** Moves the two wizard platforms (portrait stands the wizards closer together). */
+  setPlatformX(left: number, right: number): void {
+    if (left === this.platformX.left && right === this.platformX.right) return;
+    this.platformX = { left, right };
+    this.rebuild(this.theme.id);
+  }
+
+  private rebuild(id: ArenaId): void {
     for (const o of this.owned) o.destroy();
     this.owned = [];
     this.stars = [];
@@ -135,8 +147,8 @@ export class ArenaBackdrop {
     for (const p of t.props) this.drawNear(p);
     this.drawFog();
     this.drawAmbient();
-    this.buildPlatform('left', 205);
-    this.buildPlatform('right', 595);
+    this.buildPlatform('left', this.platformX.left);
+    this.buildPlatform('right', this.platformX.right);
     for (const side of ['left', 'right'] as const) {
       const c = this.sideColor[side];
       if (c !== undefined) this.setPlatformColor(side, c);

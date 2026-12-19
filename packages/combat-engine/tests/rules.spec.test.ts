@@ -45,8 +45,9 @@ function mk(
 ): MatchState {
   const s = structuredClone(createInitialState([c0, c1]));
   s.round = opts.round ?? 1;
-  s.players[0] = { ...s.players[0], mana: 10, ...opts.p0 };
-  s.players[1] = { ...s.players[1], mana: 10, ...opts.p1 };
+  // Legacy tests exercise every action, so the helper state carries an unrestricted hand (2.1 §16.2).
+  s.players[0] = { ...s.players[0], mana: 10, loadout: [...ACTION_IDS], ...opts.p0 };
+  s.players[1] = { ...s.players[1], mana: 10, loadout: [...ACTION_IDS], ...opts.p1 };
   return s;
 }
 
@@ -544,8 +545,8 @@ describe('shields', () => {
   it.each([
     ['earth_guardian', 'stone_wall', 18, 2],
     ['stormcaller', 'stone_wall', 16, 2],
-    ['earth_guardian', 'mountain_guard', 20, 2],
-    ['stormcaller', 'lallu_defence', 25, 2],
+    ['earth_guardian', 'mountain_guard', 14, 2],
+    ['stormcaller', 'lallu_defence', 20, 2],
   ] as [CharacterId, ActionId, number, number][])(
     '%s %s grants %i shield expiring after round %i',
     (c, a, amount, exp) => {
@@ -658,9 +659,9 @@ describe('Burning', () => {
 
   it('flame burst applies Burning with the same tick schedule', () => {
     let r = res(mk('pyromancer', 'stormcaller'), 'flame_burst', 'fireball');
-    expect(r.state.players[1].health).toBe(80);
+    expect(r.state.players[1].health).toBe(81);
     r = res(next(r.state), 'dodge', 'dodge');
-    expect(r.state.players[1].health).toBe(77);
+    expect(r.state.players[1].health).toBe(78);
   });
 
   it('water surge removes Burning from its caster (no tick that round)', () => {
@@ -719,16 +720,16 @@ describe('Soaked / Lightning', () => {
     expect(r3.state.players[1].health).toBe(75); // 20 + 5 (v2: no +2 passive)
   });
 
-  it('chain spark vs Soaked = 25 (no passive +2), vs not soaked = 20; consumes Soaked', () => {
+  it('chain spark vs Soaked = 27 (no passive +2), vs not soaked = 22; consumes Soaked', () => {
     const sc = mk('stormcaller', 'stormcaller', {
       round: 2,
       p1: { statuses: [status('soaked', 1, 2, 0)] },
     });
     const r = res(sc, 'chain_spark', 'fireball');
-    expect(r.state.players[1].health).toBe(75);
+    expect(r.state.players[1].health).toBe(73);
     expect(hasStatus(r.state.players[1], 'soaked')).toBe(false);
     const r2 = res(mk('stormcaller', 'stormcaller'), 'chain_spark', 'fireball');
-    expect(r2.state.players[1].health).toBe(80);
+    expect(r2.state.players[1].health).toBe(78);
     expect(r2.state.players[0].mana).toBe(6);
     expect(r2.state.players[0].cooldowns.chain_spark).toBe(5);
   });
@@ -840,7 +841,7 @@ describe('Frozen / Fireball', () => {
       p1: { statuses: [status('frozen', 1, 3, 0)] },
     });
     const r = res(s, 'flame_burst', 'fireball');
-    expect(r.state.players[1].health).toBe(80);
+    expect(r.state.players[1].health).toBe(81);
     expect(hasStatus(r.state.players[1], 'frozen')).toBe(true);
   });
 
@@ -852,11 +853,11 @@ describe('Frozen / Fireball', () => {
 });
 
 describe('characters', () => {
-  it('pyromancer: fireball 18 (v2: Heat starts at 0), flame burst 20 + Burning, cost 4, cooldown 2', () => {
+  it('pyromancer: fireball 18 (v2: Heat starts at 0), flame burst 19 + Burning, cost 4, cooldown 2', () => {
     const a = res(mk('pyromancer', 'stormcaller'), 'fireball', 'fireball');
     expect(a.state.players[1].health).toBe(82);
     const b = res(mk('pyromancer', 'stormcaller'), 'flame_burst', 'fireball');
-    expect(b.state.players[1].health).toBe(80);
+    expect(b.state.players[1].health).toBe(81);
     expect(hasStatus(b.state.players[1], 'burning')).toBe(true);
     expect(b.state.players[0].mana).toBe(6);
     expect(b.state.players[0].cooldowns.flame_burst).toBe(4);
@@ -890,11 +891,11 @@ describe('characters', () => {
     expect(b.state.players[0].cooldowns.soul_siphon).toBe(5);
   });
 
-  it('earth guardian: stone wall 18, mountain guard 20 (cost 3, cooldown 3)', () => {
+  it('earth guardian: stone wall 18, mountain guard 14 (cost 3, cooldown 3)', () => {
     const a = res(mk('earth_guardian', 'stormcaller'), 'stone_wall', 'dodge');
     expect(totalShield(a.state.players[0])).toBe(18);
     const b = res(mk('earth_guardian', 'stormcaller'), 'mountain_guard', 'dodge');
-    expect(totalShield(b.state.players[0])).toBe(20);
+    expect(totalShield(b.state.players[0])).toBe(14);
     expect(b.state.players[0].mana).toBe(7);
     expect(b.state.players[0].cooldowns.mountain_guard).toBe(5);
   });
@@ -1065,14 +1066,16 @@ describe('healing & lifesteal batch rules', () => {
 });
 
 describe('win / draw', () => {
-  it('simultaneous lethal attacks => draw', () => {
+  it('simultaneous lethal attacks => sudden death (2.1 §16.5), not a draw', () => {
     const s = mk('stormcaller', 'stormcaller', { p0: { health: 10 }, p1: { health: 10 } });
     const r = res(s, 'fireball', 'fireball');
-    expect(r.state.phase).toBe('finished');
-    expect(r.state.outcome).toEqual({ kind: 'draw' });
-    expect(r.state.players[0].health).toBe(0);
-    expect(r.state.players[1].health).toBe(0);
-    expect(evs(r, 'MATCH_ENDED')).toEqual([{ type: 'MATCH_ENDED', outcome: { kind: 'draw' } }]);
+    expect(r.state.phase).toBe('planning');
+    expect(r.state.outcome).toBeNull();
+    expect(r.state.suddenDeath).toBe(true);
+    expect(r.state.players[0].health).toBe(1);
+    expect(r.state.players[1].health).toBe(1);
+    expect(evs(r, 'MATCH_ENDED')).toEqual([]);
+    expect(evs(r, 'SUDDEN_DEATH')).toEqual([{ type: 'SUDDEN_DEATH', round: 1 }]);
   });
 
   it('single lethal => the survivor wins; the dying player action still resolved', () => {
@@ -1099,14 +1102,19 @@ describe('win / draw', () => {
     expect(r.state.outcome).toEqual({ kind: 'win', winner: 0 });
   });
 
-  it('both dying to burn ticks => draw', () => {
+  it('both dying to burn ticks => sudden death, then a tie in sudden death is a draw', () => {
     const s = mk('stormcaller', 'stormcaller', {
       round: 2,
       p0: { health: 3, statuses: [status('burning', 1, 3, 1)] },
       p1: { health: 3, statuses: [status('burning', 1, 3, 0)] },
     });
     const r = res(s, 'dodge', 'dodge');
-    expect(r.state.outcome).toEqual({ kind: 'draw' });
+    expect(r.state.outcome).toBeNull();
+    expect(r.state.suddenDeath).toBe(true);
+    const again = structuredClone(s);
+    again.suddenDeath = true;
+    const r2 = res(again, 'dodge', 'dodge');
+    expect(r2.state.outcome).toEqual({ kind: 'draw' });
   });
 
   it('health never goes below 0 (clamped)', () => {
@@ -1482,8 +1490,8 @@ describe('equal access and validation', () => {
   it('golu specials produce identical effects for P0 and P1', () => {
     const a = res(mk('stormcaller', 'stormcaller'), 'lallu_defence', 'dodge');
     const b = res(mk('stormcaller', 'stormcaller'), 'dodge', 'lallu_defence');
-    expect(totalShield(a.state.players[0])).toBe(25);
-    expect(totalShield(b.state.players[1])).toBe(25);
+    expect(totalShield(a.state.players[0])).toBe(20);
+    expect(totalShield(b.state.players[1])).toBe(20);
     const c = res(
       mk('stormcaller', 'stormcaller'),
       'khushi_steal',
@@ -1667,11 +1675,13 @@ describe('property: invariants over random legal matches', () => {
               const [h0, h1] = [r.state.players[0].health, r.state.players[1].health];
               if (h0 === 0 || h1 === 0) {
                 expect(r.state.phase).toBe('finished');
-                expect(r.state.outcome).toEqual(
-                  h0 === 0 && h1 === 0
-                    ? { kind: 'draw' }
-                    : { kind: 'win', winner: h0 === 0 ? 1 : 0 },
-                );
+                if (h0 === 0 && h1 === 0) {
+                  // Both at 0 only ends the match in sudden death (§16.5): the health-damage
+                  // tie-break gives a winner, or a draw when it is equal.
+                  expect(['draw', 'win']).toContain(r.state.outcome?.kind);
+                } else {
+                  expect(r.state.outcome).toEqual({ kind: 'win', winner: h0 === 0 ? 1 : 0 });
+                }
               } else {
                 expect(r.state.phase).toBe('planning');
               }

@@ -72,8 +72,9 @@ function mk(
   );
   s.round = opts.round ?? 1;
   s.roundEvent = opts.event ?? null;
-  s.players[0] = { ...s.players[0], mana: 10, ...opts.p0 };
-  s.players[1] = { ...s.players[1], mana: 10, ...opts.p1 };
+  // Legacy tests exercise every action, so the helper state carries an unrestricted hand (2.1 §16.2).
+  s.players[0] = { ...s.players[0], mana: 10, loadout: [...ACTION_IDS], ...opts.p0 };
+  s.players[1] = { ...s.players[1], mana: 10, loadout: [...ACTION_IDS], ...opts.p1 };
   return s;
 }
 const pass = (
@@ -150,8 +151,8 @@ function arenaHit(arena: ArenaId, action: ActionId, event: RoundEvent | null = n
 }
 
 describe('§15 config and categories', () => {
-  it('§15 RULES_VERSION is 2.0.0', () => {
-    expect(RULES_VERSION).toBe('2.0.0');
+  it('§15/§16 RULES_VERSION is 2.1.0', () => {
+    expect(RULES_VERSION).toBe('2.1.0');
   });
 
   it('§15.5 categories are attack, defence, utility, ultimate', () => {
@@ -287,7 +288,7 @@ describe('§15.1 arenas', () => {
 
   it('§15.1/§15.7 a fresh state has zeroed passives, prediction ready on round 1, no event', () => {
     const s = createInitialState(['pyromancer', 'frost_witch']);
-    expect(s.rulesVersion).toBe('2.0.0');
+    expect(s.rulesVersion).toBe('2.1.0');
     expect(s.roundEvent).toBeNull();
     for (const p of s.players) {
       expect(p.passive).toEqual({ stacks: 0, unbreakableUsed: false, elusiveRound: null });
@@ -385,8 +386,8 @@ describe('§15.1 arenas', () => {
       return evs(res(s, action, 'dodge'), 'SHIELD_GAINED').find((e) => e.player === 0)?.amount;
     };
     expect(grant('stone_wall')).toBe(22); // 18 (Earth Guardian) + 4
-    expect(grant('mountain_guard')).toBe(24);
-    expect(grant('lallu_defence')).toBe(29);
+    expect(grant('mountain_guard')).toBe(18);
+    expect(grant('lallu_defence')).toBe(24);
   });
 
   it('§15.1 royal_palace: the bonus applies to Billi shield_10 and is capped at 30 total', () => {
@@ -395,7 +396,7 @@ describe('§15.1 arenas', () => {
     expect(evs(r, 'SHIELD_GAINED')[0]?.amount).toBe(14);
     const s2 = mk('earth_guardian', 'earth_guardian', {
       arena: 'royal_palace',
-      p0: { shields: [shield(10, 5, 'lallu_defence')] },
+      p0: { shields: [shield(16, 5, 'lallu_defence')] },
     });
     const r2 = res(s2, 'mountain_guard', 'dodge');
     expect(totalShield(r2.state.players[0])).toBe(30);
@@ -802,7 +803,7 @@ describe('§15.3 passives: Rising Flames (Pyromancer)', () => {
   it('§15.3 Rising Flames: Flame Burst also grants Heat and benefits from it', () => {
     const s = mk('pyromancer', 'earth_guardian', { p0: { passive: pass(2) } });
     const r = res(s, 'flame_burst', 'stone_wall');
-    expect(dmg(r, 0)?.totalDamage).toBe(22); // 20 + 2 Heat
+    expect(dmg(r, 0)?.totalDamage).toBe(21); // 19 + 2 Heat
     expect(r.state.players[0].passive.stacks).toBe(2);
   });
 
@@ -911,14 +912,14 @@ describe('§15.3 passives: Charged Energy (Stormcaller)', () => {
     expect(res(s, 'fireball', 'stone_wall').state.players[0].passive.stacks).toBe(0);
   });
 
-  it('§15.3 Charged Energy: a Lightning attack at 3 Charge deals +6 and spends all Charge', () => {
+  it('§15.3 Charged Energy: a Lightning attack at 3 Charge deals +8 and spends all Charge', () => {
     const s = mk('stormcaller', 'earth_guardian', { p0: { passive: pass(3) } });
     const r = res(s, 'lightning_bolt', 'stone_wall');
-    expect(dmg(r, 0)?.totalDamage).toBe(26);
+    expect(dmg(r, 0)?.totalDamage).toBe(28);
     expect(dmg(r, 0)?.modifiers).toContainEqual({
       kind: 'flat',
       source: 'charged_energy',
-      value: 6,
+      value: 8,
     });
     expect(passiveEvents(r, 0)).toContainEqual(
       expect.objectContaining({ passive: 'charged_energy', effect: 'stacks_spent', stacks: 0 }),
@@ -948,13 +949,13 @@ describe('§15.3 passives: Charged Energy (Stormcaller)', () => {
     expect(res(s, 'lightning_bolt', 'counterspell').state.players[0].passive.stacks).toBe(1);
   });
 
-  it('§15.3 Charged Energy: the +6 is flat and stacks with Soaked (20 + 5 + 6 = 31)', () => {
+  it('§15.3 Charged Energy: the +8 is flat and stacks with Soaked (20 + 5 + 8 = 33)', () => {
     const s = mk('stormcaller', 'earth_guardian', {
       round: 2,
       p0: { passive: pass(3) },
       p1: { statuses: [status('soaked', 1, 2, 0)] },
     });
-    expect(dmg(res(s, 'lightning_bolt', 'stone_wall'), 0)?.totalDamage).toBe(31);
+    expect(dmg(res(s, 'lightning_bolt', 'stone_wall'), 0)?.totalDamage).toBe(33);
   });
 });
 
@@ -1035,14 +1036,14 @@ describe('§15.3 passives: Unbreakable (Earth Guardian)', () => {
     expect(evs(res(s, 'stone_wall', 'dodge'), 'SHIELD_GAINED')[0]?.amount).toBe(18);
   });
 
-  it('§15.3 Unbreakable: health in 1..30 after the damage batch grants a 6 shield until end of next round', () => {
+  it('§15.3 Unbreakable: health in 1..30 after the damage batch grants a 4 shield until end of next round', () => {
     const s = mk('earth_guardian', 'stormcaller', { p0: { health: 48 } });
     const r = res(s, 'fireball', 'fireball');
     expect(r.state.players[0].health).toBe(30);
     expect(r.state.players[0].passive.unbreakableUsed).toBe(true);
     const g = evs(r, 'SHIELD_GAINED').find((e) => e.source === 'unbreakable');
-    expect(g).toMatchObject({ player: 0, amount: 6, expiresAfterRound: 2 });
-    expect(totalShield(r.state.players[0])).toBe(6);
+    expect(g).toMatchObject({ player: 0, amount: 4, expiresAfterRound: 2 });
+    expect(totalShield(r.state.players[0])).toBe(4);
     expect(passiveEvents(r, 0)).toContainEqual(
       expect.objectContaining({ passive: 'unbreakable', effect: 'emergency_shield' }),
     );
@@ -1086,7 +1087,7 @@ describe('§15.3 passives: Unbreakable (Earth Guardian)', () => {
     const r2 = res(r2s, 'dodge', 'fireball');
     expect(dmg(r2, 1)).toBeUndefined(); // dodged: no damage event, nothing to absorb
     const r2b = res(r2s, 'khushi_steal', 'khushi_steal');
-    expect(dmg(r2b, 1)?.absorbedByShield).toBe(6);
+    expect(dmg(r2b, 1)?.absorbedByShield).toBe(4);
     const r3 = start(r2b.state, [2]).state; // round 3 is an event round: scripted draw (magical_eclipse)
     expect(totalShield(r3.players[0])).toBe(0);
   });
@@ -1339,19 +1340,19 @@ describe('§15.4 character ultimates', () => {
     expect(dmg(res(s, 'shadow_feint', 'stone_wall'), 0)?.totalDamage).toBe(28);
   });
 
-  it('§15.4 titans_bulwark grants a 26 shield until end of next round and heals 10', () => {
+  it('§15.4 titans_bulwark grants a 20 shield until end of next round and heals 6', () => {
     const s = mk('earth_guardian', 'stormcaller', {
       p0: { health: 60, ultimateCharge: 100 },
     });
     const r = res(s, 'titans_bulwark', 'dodge');
     const g = evs(r, 'SHIELD_GAINED').find((e) => e.player === 0);
-    expect(g).toMatchObject({ source: 'titans_bulwark', amount: 26, expiresAfterRound: 2 });
-    expect(totalShield(r.state.players[0])).toBe(26);
+    expect(g).toMatchObject({ source: 'titans_bulwark', amount: 20, expiresAfterRound: 2 });
+    expect(totalShield(r.state.players[0])).toBe(20);
     expect(evs(r, 'HEALED').find((e) => e.player === 0)).toMatchObject({
       source: 'titans_bulwark',
-      amount: 10,
+      amount: 6,
     });
-    expect(r.state.players[0].health).toBe(70);
+    expect(r.state.players[0].health).toBe(66);
   });
 
   it('§15.4 titans_bulwark shield respects the 30 cap with existing shields', () => {
@@ -1361,7 +1362,7 @@ describe('§15.4 character ultimates', () => {
     const r = res(s, 'titans_bulwark', 'dodge');
     expect(totalShield(r.state.players[0])).toBe(30);
     const g = evs(r, 'SHIELD_GAINED')[0];
-    expect(g?.requested).toBe(26);
+    expect(g?.requested).toBe(20);
     expect(g?.amount).toBe(18);
   });
 
@@ -1369,7 +1370,7 @@ describe('§15.4 character ultimates', () => {
     const s = mk('earth_guardian', 'stormcaller', { p0: { ultimateCharge: 100 } });
     const r = res(s, 'titans_bulwark', 'counterspell');
     expect(evs(r, 'COUNTERSPELL_FIZZLED')).toHaveLength(1);
-    expect(totalShield(r.state.players[0])).toBe(26);
+    expect(totalShield(r.state.players[0])).toBe(20);
     const d = res(s, 'titans_bulwark', 'fireball');
     expect(dmg(d, 1)?.absorbedByShield).toBe(18);
   });
@@ -1976,11 +1977,11 @@ describe('§15.7 normalizeState', () => {
     return s;
   }
 
-  it('§15.7 sets arenaId moonlit_plains, roundEvent null and rulesVersion 2.0.0', () => {
+  it('§15.7 sets arenaId moonlit_plains, roundEvent null and rulesVersion 2.1.0', () => {
     const n = normalizeState(v1State());
     expect(n.arenaId).toBe('moonlit_plains');
     expect(n.roundEvent).toBeNull();
-    expect(n.rulesVersion).toBe('2.0.0');
+    expect(n.rulesVersion).toBe('2.1.0');
   });
 
   it('§15.7 gives each player zeroed passive progress and predictionReadyOnRound 1', () => {

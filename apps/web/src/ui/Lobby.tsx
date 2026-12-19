@@ -1,4 +1,12 @@
 import { Fragment, useState } from 'react';
+import type { MatchMode, MatchOptions } from '@golu/combat-engine';
+import {
+  DEFAULT_MATCH_OPTIONS,
+  MATCH_MODE_ORDER,
+  MODE_DISPLAY,
+  TURN_TIMER_DISPLAY,
+  matchOptionsLabel,
+} from '@golu/shared';
 import { useApp, useClient } from '../app/context';
 import { Avatar } from './common/Avatar';
 import { CharacterArt } from './common/CharacterArt';
@@ -9,6 +17,7 @@ export function Lobby() {
   const { state, dispatch, api, audio } = useApp();
   const client = useClient();
   const [busy, setBusy] = useState(false);
+  const [options, setOptions] = useState<MatchOptions>(DEFAULT_MATCH_OPTIONS);
   const user = state.user;
   const lobby = state.lobby;
   if (!user) return null;
@@ -115,6 +124,7 @@ export function Lobby() {
         {open === null && (
           <>
             <p className="lobby__note">No duel is open. Start one and pick your wizard.</p>
+            <MatchOptionsPicker value={options} onChange={setOptions} />
             <GameButton
               size="xl"
               shine
@@ -123,7 +133,7 @@ export function Lobby() {
               data-testid="lobby-create"
               disabled={busy}
               onClick={() => {
-                void run(() => client.createMatch());
+                void run(() => client.createMatch(options));
               }}
             >
               <Icon name="swords" size={26} /> Create Duel
@@ -139,6 +149,7 @@ export function Lobby() {
                   : `${other?.displayName ?? 'Your opponent'} opened a match.`
                 : 'A match is in progress.'}
             </p>
+            <OpenOptions options={open.options} />
             {joined ? (
               <GameButton
                 size="xl"
@@ -240,5 +251,83 @@ function RoundNav({
         {label}
       </span>
     </div>
+  );
+}
+
+/** Options the creator picks before opening a duel: mode and turn timer. */
+export function MatchOptionsPicker({
+  value,
+  onChange,
+}: {
+  value: MatchOptions;
+  onChange: (next: MatchOptions) => void;
+}) {
+  const timerKey = value.turnSeconds === null ? 'off' : '30';
+  return (
+    <div className="mopts" data-testid="match-options">
+      <div className="mopts__group">
+        <span className="mopts__label" id="mopt-mode">
+          Mode
+        </span>
+        <div className="segmented" role="radiogroup" aria-labelledby="mopt-mode">
+          {MATCH_MODE_ORDER.map((m: MatchMode) => (
+            <button
+              key={m}
+              type="button"
+              role="radio"
+              aria-checked={value.mode === m}
+              className={`segmented__opt${value.mode === m ? ' is-on' : ''}`}
+              data-testid={`opt-mode-${m}`}
+              onClick={() => {
+                onChange({ ...value, mode: m });
+              }}
+            >
+              {MODE_DISPLAY[m].glyph} {MODE_DISPLAY[m].name}
+              <small>{MODE_DISPLAY[m].maxHealth} HP</small>
+            </button>
+          ))}
+        </div>
+        <p className="mopts__hint" data-testid="opt-mode-summary">
+          {MODE_DISPLAY[value.mode].summary}
+        </p>
+      </div>
+      <div className="mopts__group">
+        <span className="mopts__label" id="mopt-timer">
+          Turn timer
+        </span>
+        <div className="segmented" role="radiogroup" aria-labelledby="mopt-timer">
+          {(['off', '30'] as const).map((k) => (
+            <button
+              key={k}
+              type="button"
+              role="radio"
+              aria-checked={timerKey === k}
+              className={`segmented__opt${timerKey === k ? ' is-on' : ''}`}
+              data-testid={`opt-timer-${k}`}
+              onClick={() => {
+                onChange({ ...value, turnSeconds: k === 'off' ? null : 30 });
+              }}
+            >
+              {k === 'off' ? 'Off' : '30s'}
+            </button>
+          ))}
+        </div>
+        <p className="mopts__hint">{TURN_TIMER_DISPLAY[timerKey].summary}</p>
+      </div>
+    </div>
+  );
+}
+
+function OpenOptions({ options }: { options: MatchOptions | undefined }) {
+  // Matches created before 2.1 have no options.
+  if (options === undefined) return null;
+  return (
+    <p className="mopts__open" data-testid="lobby-match-options">
+      <b>{matchOptionsLabel(options)}</b>
+      <span>
+        {MODE_DISPLAY[options.mode].summary}{' '}
+        {TURN_TIMER_DISPLAY[options.turnSeconds === null ? 'off' : '30'].summary}
+      </span>
+    </p>
   );
 }

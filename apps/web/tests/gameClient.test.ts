@@ -238,6 +238,23 @@ describe('GameClient reliability', () => {
     expect(port.open).toHaveBeenCalledTimes(1);
   });
 
+  it('forwards match options and the spellbook loadout per the 2.1 contract', async () => {
+    const { client, port } = setup();
+    const create = vi.fn(() => Promise.resolve({ ok: true as const, data: makeView() }));
+    const ready = vi.fn(() => Promise.resolve({ ok: true as const, data: makeView() }));
+    port.matchCreate = create;
+    port.playerReady = ready;
+    await client.createMatch();
+    expect(create).toHaveBeenLastCalledWith({});
+    await client.createMatch({ mode: 'quick', turnSeconds: 30 });
+    expect(create).toHaveBeenLastCalledWith({ options: { mode: 'quick', turnSeconds: 30 } });
+    await client.setReady('m1', false);
+    expect(ready).toHaveBeenLastCalledWith({ matchId: 'm1', ready: false });
+    const loadout = ['fireball', 'dodge'] as never;
+    await client.setReady('m1', true, loadout);
+    expect(ready).toHaveBeenLastCalledWith({ matchId: 'm1', ready: true, loadout });
+  });
+
   it('ignores late replies and timers once disconnected', async () => {
     const { client, actions, state, port } = setup();
     let release: (v: AckResponse<MatchView>) => void = () => undefined;

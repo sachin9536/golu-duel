@@ -80,7 +80,7 @@ const ACTION_DISPLAY_BASE: Readonly<Record<ActionId, Omit<ActionDisplay, 'catego
   flame_burst: {
     name: 'Flame Burst',
     phrase: null,
-    description: '20 fire damage and applies Burning. 2-round cooldown.',
+    description: '19 fire damage and applies Burning. 2-round cooldown.',
     glyph: '☄️',
     color: '#ff4d2e',
   },
@@ -94,7 +94,7 @@ const ACTION_DISPLAY_BASE: Readonly<Record<ActionId, Omit<ActionDisplay, 'catego
   chain_spark: {
     name: 'Chain Spark',
     phrase: null,
-    description: '20 lightning damage; +5 against Soaked (consumes Soaked). 3-round cooldown.',
+    description: '22 lightning damage; +5 against Soaked (consumes Soaked). 3-round cooldown.',
     glyph: '🌩️',
     color: '#fff06a',
   },
@@ -108,7 +108,7 @@ const ACTION_DISPLAY_BASE: Readonly<Record<ActionId, Omit<ActionDisplay, 'catego
   mountain_guard: {
     name: 'Mountain Guard',
     phrase: null,
-    description: 'Gain 20 shield for this round and the next. 3-round cooldown.',
+    description: 'Gain 14 shield for this round and the next. 3-round cooldown.',
     glyph: '⛰️',
     color: '#b98b4e',
   },
@@ -122,7 +122,7 @@ const ACTION_DISPLAY_BASE: Readonly<Record<ActionId, Omit<ActionDisplay, 'catego
   lallu_defence: {
     name: 'Lallu Defence Manipulator',
     phrase: 'Lallu Defence Manipulator',
-    description: 'A big golden bubble: 25 shield for this round and the next. 3-round cooldown.',
+    description: 'A big golden bubble: 20 shield for this round and the next. 3-round cooldown.',
     glyph: '🫧',
     color: '#ffd24a',
   },
@@ -209,7 +209,7 @@ const ACTION_DISPLAY_BASE: Readonly<Record<ActionId, Omit<ActionDisplay, 'catego
     name: 'Titan’s Bulwark',
     phrase: null,
     description:
-      'Earth Guardian ultimate: gain 26 shield for this round and the next, and heal 10. Needs a full ultimate meter.',
+      'Earth Guardian ultimate: gain 20 shield for this round and the next, and heal 6. Needs a full ultimate meter.',
     glyph: '🗿',
     color: '#c99a5b',
   },
@@ -273,7 +273,7 @@ export const CHARACTER_DISPLAY: Readonly<Record<CharacterId, CharacterDisplay>> 
     role: 'Burst damage',
     passiveName: 'Charged Energy',
     passive:
-      'Each Lightning attack that lands grants 1 Charge (max 3). With 3 Charge your next Lightning attack deals +6 and spends it.',
+      'Each Lightning attack that lands grants 1 Charge (max 3). With 3 Charge your next Lightning attack deals +8 and spends it.',
     ultimateId: 'thunder_god',
     playstyle: 'Soak them, then strike.',
     color: '#ffd93d',
@@ -297,7 +297,7 @@ export const CHARACTER_DISPLAY: Readonly<Record<CharacterId, CharacterDisplay>> 
     role: 'Protection',
     passiveName: 'Unbreakable',
     passive:
-      'Stone Wall grants 18 shield. Once per match, when damage leaves you at 30 health or less (but alive), gain a 6 shield.',
+      'Stone Wall grants 18 shield. Once per match, when damage leaves you at 30 health or less (but alive), gain a 4 shield.',
     ultimateId: 'titans_bulwark',
     playstyle: 'Turtle up and counter-punch.',
     color: '#b5835a',

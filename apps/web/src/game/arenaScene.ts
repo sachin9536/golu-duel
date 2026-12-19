@@ -7,6 +7,7 @@ import type { ActionId, CharacterId, StatusId } from '@golu/combat-engine';
 import {
   ACTION_DISPLAY,
   CHARACTER_DISPLAY,
+  HAZARD_DISPLAY,
   PASSIVE_DISPLAY,
   STATUS_DISPLAY,
   type CatSkin,
@@ -32,6 +33,8 @@ import {
   predictionEffect,
   reflectEffect,
 } from './extraFx';
+import { HazardOmen, comboEffect, hazardTriggerEffect, hazardWarningEffect } from './hazardFx';
+import { comboVisual, heartbeatScale } from './hazardSpec';
 import { EventAmbient } from './roundEventFx';
 import { eventBanner, eventKey } from './roundEventSpec';
 import { playUltimate } from './ultimateFx';
@@ -44,7 +47,16 @@ import {
   type VisualStep,
 } from './choreography';
 import { DISPLAY_FONT, Fx, TEX, ensureFxTextures } from './fx';
-import { TimeBudget, hex, hitStopMs, punchZoom, shakeDurationMs, shakeIntensity } from './fxMath';
+import {
+  TimeBudget,
+  getSafeBand,
+  hex,
+  hitStopMs,
+  punchZoom,
+  shakeDurationMs,
+  shakeIntensity,
+} from './fxMath';
+import { BASE_POSITIONS, CAT_OFFSET, fitScale } from './stageFrame';
 import { modelFromView, type ArenaModel, type ArenaSideModel } from './model';
 import { Pen, type Pt } from './pen';
 import {
@@ -69,7 +81,6 @@ import {
 } from './wizardArt';
 
 export { ARENA_H, ARENA_W };
-const BASE_X: Record<Side, number> = { left: 205, right: 595 };
 const BODY_DY = 85;
 const REDUCED_BUDGET_MS = 1400;
 const CAT_SCALE = 0.9;
@@ -123,9 +134,13 @@ export class ArenaScene extends Phaser.Scene {
   private dimRect!: Phaser.GameObjects.Rectangle;
   private vignetteImg!: Phaser.GameObjects.Image;
   private readonly runes = new Map<Side, Phaser.GameObjects.Container>();
-  private bannerObj: Phaser.GameObjects.Container | null = null;
   private bannerRound = 0;
   private eventAmbient!: EventAmbient;
+  private hazardOmen!: HazardOmen;
+  private tall = false;
+  private pendingTall: boolean | null = null;
+  private bannerQueue: Promise<void> = Promise.resolve();
+  private bannersPending = 0;
   private ambientKey = '';
   private introShown = false;
   private announcedEvent = '';
@@ -147,6 +162,8 @@ export class ArenaScene extends Phaser.Scene {
     ensureFxTextures(this);
     this.backdrop = new ArenaBackdrop(this);
     this.eventAmbient = new EventAmbient(this);
+    this.hazardOmen = new HazardOmen(this);
+    if (this.pendingTall !== null) this.applyLayout(this.pendingTall);
     this.fx = new Fx(this);
     this.dimRect = this.add
       .rectangle(ARENA_W / 2, ARENA_H / 2, 1200, 700, 0x05020f, 1)
@@ -173,6 +190,7 @@ export class ArenaScene extends Phaser.Scene {
     const animate = !this.reduced;
     this.backdrop.update(time, animate);
     this.eventAmbient.update(time);
+    this.hazardOmen.update(time);
     for (const node of Object.values(this.nodes)) {
       updateWizardIdle(node.rig, time, animate && !node.ko);
       updateCat(node.cat, time, animate);
@@ -196,6 +214,7 @@ export class ArenaScene extends Phaser.Scene {
       this.rebuildStatuses(side, node, this.model[side].statuses);
     }
     this.eventAmbient.setEvent(this.model.roundEvent, !reduced);
+    this.hazardOmen.setOmen(this.omenFor(this.model), !reduced);
   }
 
   setSnapshot(view: MatchView): void {
@@ -209,10 +228,44 @@ export class ArenaScene extends Phaser.Scene {
       this.ambientKey = key;
       this.eventAmbient.setEvent(model.roundEvent, !this.reduced);
     }
+    this.hazardOmen.setOmen(this.omenFor(model), !this.reduced);
     if (model.phase === 'planning' && model.round !== this.bannerRound && !this.resolving) {
       this.bannerRound = model.round;
       void this.roundSequence(model);
     }
+  }
+
+  private omenFor(model: ArenaModel): ArenaModel['hazardWarning'] {
+    return model.phase === 'planning' ? model.hazardWarning : null;
+  }
+
+  /** Portrait stands the wizards closer (and the cats between them) so they can be drawn larger. */
+  setLayout(tall: boolean): void {
+    if (this.dead) return;
+    if (this.resolving || !(this.backdrop as ArenaBackdrop | undefined)) {
+      this.pendingTall = tall;
+      return;
+    }
+    this.applyLayout(tall);
+  }
+
+  private bx(side: Side): number {
+    return BASE_POSITIONS[this.tall ? 'tall' : 'wide'][side];
+  }
+
+  private applyLayout(tall: boolean): void {
+    this.pendingTall = null;
+    if (tall === this.tall) return;
+    this.tall = tall;
+    const l = BASE_POSITIONS[tall ? 'tall' : 'wide'];
+    this.backdrop.setPlatformX(l.left, l.right);
+    for (const side of ['left', 'right'] as const) {
+      const node = this.nodes[side];
+      if (!node) continue;
+      this.destroyNode(node);
+      Reflect.deleteProperty(this.nodes, side);
+    }
+    if (this.model) this.applyModel(this.model);
   }
 
   async runPlan(plan: ResolutionPlan): Promise<void> {
@@ -240,6 +293,7 @@ export class ArenaScene extends Phaser.Scene {
       await this.settle();
     } finally {
       this.resolving = false;
+      if (this.pendingTall !== null) this.applyLayout(this.pendingTall);
     }
   }
 
@@ -255,6 +309,7 @@ export class ArenaScene extends Phaser.Scene {
     for (const t of this.realTimers) clearTimeout(t);
     this.realTimers.clear();
     this.eventAmbient.destroy();
+    this.hazardOmen.destroy();
     this.fx.destroy();
     for (const resolve of [...this.pending]) resolve();
     this.pending.clear();
@@ -356,10 +411,10 @@ export class ArenaScene extends Phaser.Scene {
       wait: (ms) => this.wait(ms),
       orb: (side) => this.orbPoint(side),
       body: (side) => this.bodyPoint(side),
-      baseX: (side) => BASE_X[side],
+      baseX: (side) => this.bx(side),
       groundY: GROUND_Y,
       runePoint: (counter, incoming) => ({
-        x: BASE_X[counter] + (BASE_X[incoming] - BASE_X[counter]) * 0.3,
+        x: this.bx(counter) + (this.bx(incoming) - this.bx(counter)) * 0.3,
         y: GROUND_Y - BODY_DY - 5,
       }),
       shake: (ms, intensity) => {
@@ -391,11 +446,11 @@ export class ArenaScene extends Phaser.Scene {
   private orbPoint(side: Side): Point {
     const node = this.nodes[side];
     if (node) return orbWorldPoint(node.rig);
-    return { x: BASE_X[side] + ORB_REST.x * dirOf(side), y: GROUND_Y + ORB_REST.y };
+    return { x: this.bx(side) + ORB_REST.x * dirOf(side), y: GROUND_Y + ORB_REST.y };
   }
 
   private bodyPoint(side: Side): Point {
-    return { x: BASE_X[side], y: GROUND_Y - BODY_DY };
+    return { x: this.bx(side), y: GROUND_Y - BODY_DY };
   }
 
   private dim(alpha: number, ms: number): void {
@@ -454,16 +509,27 @@ export class ArenaScene extends Phaser.Scene {
 
   // ---------------------------------------------------------------- banners
 
+  /**
+   * Single banner queue: one banner on screen at a time, in order. Side remarks flagged
+   * `transient` are dropped instead of piling up behind another banner.
+   */
   private banner(text: string, style: BannerStyle = {}): Promise<void> {
     if (this.dead) return Promise.resolve();
-    if (this.bannerObj) {
-      this.tweens.killTweensOf(this.bannerObj);
-      this.bannerObj.destroy();
-      this.bannerObj = null;
-    }
+    if (style.transient && this.bannersPending > 0) return Promise.resolve();
+    this.bannersPending += 1;
+    const run = this.bannerQueue.then(() => this.showBanner(text, style));
+    const done = run.finally(() => {
+      this.bannersPending -= 1;
+    });
+    this.bannerQueue = done.catch(() => undefined);
+    return done;
+  }
+
+  private showBanner(text: string, style: BannerStyle): Promise<void> {
+    if (this.dead) return Promise.resolve();
     const size = style.size ?? 46;
     const y = style.y ?? 120;
-    const hold = style.holdMs ?? 650;
+    const hold = Math.min(900, Math.round((style.holdMs ?? 650) * 0.7));
     const band = this.add.graphics();
     const bp = new Pen(band);
     const h = size * 1.55;
@@ -481,31 +547,30 @@ export class ArenaScene extends Phaser.Scene {
         shadow: { offsetX: 0, offsetY: 5, color: '#000000', blur: 0, fill: true, stroke: true },
       })
       .setOrigin(0.5);
-    const c = this.add
-      .container(ARENA_W / 2, y, [band, label])
-      .setDepth(85)
-      .setScrollFactor(0);
-    this.bannerObj = c;
+    // Never wider than what is on screen (portrait shows a narrow slice of the world).
+    const fit = fitScale(label.width, getSafeBand());
+    const bandCx = (getSafeBand().min + getSafeBand().max) / 2;
+    const c = this.add.container(bandCx, y, [band, label]).setDepth(85).setScrollFactor(0);
     const finish = (): void => {
-      if (this.bannerObj === c) this.bannerObj = null;
       c.destroy();
     };
     if (this.reduced) {
+      label.setScale(fit);
       c.setAlpha(0);
       return this.tw({
         targets: c,
         alpha: 1,
-        duration: 150,
+        duration: 120,
         yoyo: true,
-        hold: Math.min(hold, 500),
+        hold: Math.min(hold, 450),
       }).then(finish);
     }
     band.setScale(1, 0.05);
-    label.setScale(2.8).setAlpha(0);
-    this.tweens.add({ targets: band, scaleY: 1, duration: 150, ease: 'Back.easeOut' });
-    this.tweens.add({ targets: label, scale: 1, alpha: 1, duration: 230, ease: 'Expo.easeOut' });
-    return this.wait(240 + hold)
-      .then(() => this.tw({ targets: c, alpha: 0, y: y - 16, duration: 240 }))
+    label.setScale(2.8 * fit).setAlpha(0);
+    this.tweens.add({ targets: band, scaleY: 1, duration: 130, ease: 'Back.easeOut' });
+    this.tweens.add({ targets: label, scale: fit, alpha: 1, duration: 200, ease: 'Expo.easeOut' });
+    return this.wait(200 + hold)
+      .then(() => this.tw({ targets: c, alpha: 0, y: y - 14, duration: 200 }))
       .then(finish);
   }
 
@@ -557,7 +622,7 @@ export class ArenaScene extends Phaser.Scene {
       .setScrollFactor(0);
     if (this.reduced) {
       c.setAlpha(0);
-      await this.tw({ targets: c, alpha: 1, duration: 150, yoyo: true, hold: 900 });
+      await this.tw({ targets: c, alpha: 1, duration: 150, yoyo: true, hold: 700 });
       c.destroy();
       return;
     }
@@ -567,8 +632,8 @@ export class ArenaScene extends Phaser.Scene {
     this.tweens.add({ targets: band, scaleY: 1, duration: 200, ease: 'Back.easeOut' });
     this.tweens.add({ targets: title, scale: 1, alpha: 1, duration: 320, ease: 'Expo.easeOut' });
     this.tweens.add({ targets: sub, alpha: 1, duration: 300, delay: 320 });
-    await this.wait(1900);
-    await this.tw({ targets: c, alpha: 0, y: 80, duration: 300 });
+    await this.wait(1400);
+    await this.tw({ targets: c, alpha: 0, y: 80, duration: 250 });
     c.destroy();
   }
 
@@ -577,19 +642,19 @@ export class ArenaScene extends Phaser.Scene {
     const b = eventBanner(event);
     this.onSfx(b.sfx);
     const icon = this.add
-      .text(ARENA_W / 2, 60, b.glyph, { fontSize: '64px' })
+      .text(ARENA_W / 2, 90, b.glyph, { fontSize: '44px' })
       .setOrigin(0.5)
       .setDepth(87)
       .setScrollFactor(0);
     const sub = this.add
-      .text(ARENA_W / 2, 214, b.description, {
+      .text(ARENA_W / 2, 236, b.description, {
         fontFamily: DISPLAY_FONT,
-        fontSize: '22px',
+        fontSize: '20px',
         color: '#ffffff',
         stroke: '#10061f',
         strokeThickness: 5,
         align: 'center',
-        wordWrap: { width: 640 },
+        wordWrap: { width: 520 },
       })
       .setOrigin(0.5)
       .setDepth(87)
@@ -603,7 +668,7 @@ export class ArenaScene extends Phaser.Scene {
           sub.destroy();
         },
       );
-      await this.banner(b.title, { size: 46, color: b.color, y: 150, holdMs: 900 });
+      await this.banner(b.title, { size: 42, color: b.color, y: 165, holdMs: 700 });
       return;
     }
     icon.setScale(0.2);
@@ -617,7 +682,7 @@ export class ArenaScene extends Phaser.Scene {
       repeat: 2,
     });
     this.tweens.add({ targets: sub, alpha: 1, duration: 300, delay: 250 });
-    await this.banner(b.title, { size: 54, color: b.color, y: 150, holdMs: 1500 });
+    await this.banner(b.title, { size: 48, color: b.color, y: 165, holdMs: 1100 });
     await this.tw({ targets: [icon, sub], alpha: 0, duration: 240 });
     icon.destroy();
     sub.destroy();
@@ -625,7 +690,7 @@ export class ArenaScene extends Phaser.Scene {
 
   private async roundIntro(round: number): Promise<void> {
     this.onSfx('round_start');
-    await this.banner(`ROUND ${round}`, { size: 62, color: '#ffd24a', y: 150, holdMs: 600 });
+    await this.banner(`ROUND ${round}`, { size: 62, color: '#ffd24a', y: 150, holdMs: 450 });
     if (round === 1 && !this.dead) {
       this.onSfx('banner');
       await this.banner('FIGHT!', {
@@ -633,7 +698,7 @@ export class ArenaScene extends Phaser.Scene {
         color: '#ff5a3d',
         stroke: '#3a0d0d',
         y: 150,
-        holdMs: 520,
+        holdMs: 420,
       });
     }
   }
@@ -673,7 +738,7 @@ export class ArenaScene extends Phaser.Scene {
 
   private buildNode(side: Side, id: CharacterId): SideNode {
     const rig = buildWizard(this, id);
-    rig.root.setPosition(BASE_X[side], GROUND_Y).setScale(dirOf(side), 1).setDepth(10);
+    rig.root.setPosition(this.bx(side), GROUND_Y).setScale(dirOf(side), 1).setDepth(10);
     this.backdrop.setPlatformColor(side, hex(CHARACTER_DISPLAY[id].color));
     return {
       characterId: id,
@@ -700,7 +765,7 @@ export class ArenaScene extends Phaser.Scene {
   private resetPose(side: Side, node: SideNode, m: ArenaSideModel): void {
     const { root, fx, armFrontPose } = node.rig;
     this.tweens.killTweensOf([root, fx, armFrontPose, node.rig.staffG]);
-    root.setPosition(BASE_X[side], GROUND_Y).setScale(dirOf(side), 1).setAlpha(1).setAngle(0);
+    root.setPosition(this.bx(side), GROUND_Y).setScale(dirOf(side), 1).setAlpha(1).setAngle(0);
     fx.setPosition(0, 0).setScale(1).setAngle(0);
     armFrontPose.setAngle(0);
     node.rig.staffG.setAngle(0);
@@ -709,7 +774,7 @@ export class ArenaScene extends Phaser.Scene {
       root
         .setAngle(dirOf(side) * -80)
         .setAlpha(0.85)
-        .setPosition(BASE_X[side] + dirOf(side) * 90, GROUND_Y + 10);
+        .setPosition(this.bx(side) + dirOf(side) * 90, GROUND_Y + 10);
     }
     this.restoreTint(node);
   }
@@ -740,7 +805,7 @@ export class ArenaScene extends Phaser.Scene {
   private makeStatus(side: Side, node: SideNode, id: StatusId): StatusVisual {
     const reducedBuilt = this.reduced;
     const tag = (v: Omit<StatusVisual, 'reducedBuilt'>): StatusVisual => ({ ...v, reducedBuilt });
-    const x = BASE_X[side];
+    const x = this.bx(side);
     const root = node.rig.root;
     switch (id) {
       case 'burning': {
@@ -908,7 +973,7 @@ export class ArenaScene extends Phaser.Scene {
       .setScale(r / 18)
       .setAlpha(0.22);
     const cracks = this.add.graphics();
-    const c = this.add.container(BASE_X[side], GROUND_Y - BODY_DY, [glow, g, cracks]).setDepth(20);
+    const c = this.add.container(this.bx(side), GROUND_Y - BODY_DY, [glow, g, cracks]).setDepth(20);
     node.shield = { c, cracks, golden, r, color, crackCount: 0 };
     if (animate) {
       c.setAlpha(0);
@@ -994,7 +1059,7 @@ export class ArenaScene extends Phaser.Scene {
     const rig = buildCat(this, skin, this.time.now, side === 'left' ? 0 : 1700);
     const dir = dirOf(side);
     rig.root
-      .setPosition(BASE_X[side] - dir * 90, GROUND_Y + 2)
+      .setPosition(this.bx(side) + dir * CAT_OFFSET[this.tall ? 'tall' : 'wide'], GROUND_Y + 2)
       .setScale(dir * CAT_SCALE, CAT_SCALE)
       .setDepth(11);
     return rig;
@@ -1099,7 +1164,12 @@ export class ArenaScene extends Phaser.Scene {
         );
         if (step.absorbed > 0) float(step.side, `${step.absorbed} absorbed`, '#6cc8ff', 24, 20);
         if (step.superEffective)
-          void this.banner('SUPER EFFECTIVE!', { size: 40, color: '#ff9a3d', y: 110 });
+          void this.banner('SUPER EFFECTIVE!', {
+            size: 36,
+            color: '#ff9a3d',
+            y: 110,
+            transient: true,
+          });
         break;
       case 'burn':
         float(step.side, `-${step.damage}`, '#ff9a4d');
@@ -1118,11 +1188,23 @@ export class ArenaScene extends Phaser.Scene {
         break;
       case 'dodge':
         float(step.side, 'MISS', '#7fe0c4');
-        void this.banner('DODGED!', { size: 40, color: '#7fe0c4', stroke: '#0c3a30', y: 110 });
+        void this.banner('DODGED!', {
+          size: 36,
+          color: '#7fe0c4',
+          stroke: '#0c3a30',
+          y: 110,
+          transient: true,
+        });
         break;
       case 'counter':
         float(step.side, 'COUNTERED!', '#ff6fb5', 30);
-        void this.banner('COUNTERED!', { size: 40, color: '#ff8fc8', stroke: '#4a0d2e', y: 110 });
+        void this.banner('COUNTERED!', {
+          size: 36,
+          color: '#ff8fc8',
+          stroke: '#4a0d2e',
+          y: 110,
+          transient: true,
+        });
         break;
       case 'status':
         this.addStatus(step.side, step.status);
@@ -1171,6 +1253,39 @@ export class ArenaScene extends Phaser.Scene {
           28,
           100,
         );
+        break;
+      case 'hazard_warning': {
+        const d = HAZARD_DISPLAY[step.hazardId];
+        void this.banner(`⚠ ${d.name.toUpperCase()} NEXT ROUND`, {
+          size: 30,
+          color: d.color,
+          y: 112,
+          transient: true,
+        });
+        break;
+      }
+      case 'hazard_trigger': {
+        const d = HAZARD_DISPLAY[step.hazardId];
+        void this.banner(`${d.name.toUpperCase()}!`, { size: 44, color: d.color, y: 130 });
+        for (const h of step.hits) {
+          if (h.healthDamage > 0) float(h.side, `-${String(h.healthDamage)}`, '#ff6a4d', 44);
+          else if (h.shieldGained > 0)
+            float(h.side, `+${String(h.shieldGained)} shield`, '#ffd24a', 30);
+          else if (h.status) float(h.side, STATUS_DISPLAY[h.status].name, '#ffffff', 26, 100);
+        }
+        break;
+      }
+      case 'combo': {
+        const c = comboVisual(step.combo, step.bonus);
+        float(step.target, c.text, c.color, 40, 120);
+        break;
+      }
+      case 'sudden_death':
+        void this.banner('SUDDEN DEATH', { size: 54, color: '#ff2e63', stroke: '#2a0010', y: 150 });
+        for (const side of ['left', 'right'] as const) float(side, '1 HP', '#ff7a9a', 36, 110);
+        break;
+      case 'hesitate':
+        float(step.side, 'HESITATED', '#c4cad8', 28, 100);
         break;
       case 'ko': {
         const node = this.nodes[step.side];
@@ -1249,6 +1364,7 @@ export class ArenaScene extends Phaser.Scene {
           stroke: '#4a0d2e',
           y: 110,
           holdMs: 500,
+          transient: true,
         });
         return shatterRune(this.ctx, step.side, step.cancelledSide, dur);
       case 'heal': {
@@ -1292,7 +1408,80 @@ export class ArenaScene extends Phaser.Scene {
         return passiveEffect(this.ctx, step, dur);
       case 'event_effect':
         return eventEffect(this.ctx, step, dur);
+      case 'hazard_warning':
+        return hazardWarningEffect(this.ctx, step, dur);
+      case 'hazard_trigger':
+        return hazardTriggerEffect(this.ctx, step, dur);
+      case 'combo':
+        return comboEffect(this.ctx, step, dur);
+      case 'sudden_death':
+        return this.stepSuddenDeath(dur);
+      case 'hesitate':
+        return this.stepHesitate(step.side, dur);
     }
+  }
+
+  private async stepHesitate(side: Side, dur: number): Promise<void> {
+    const b = this.bodyPoint(side);
+    this.fx.float(b.x, b.y - 110, '⏳ HESITATED', { color: '#c4cad8', size: 28 });
+    this.fx.burst(b.x + dirOf(side) * 40, b.y - 10, {
+      tint: [0x9aa3b2, 0xdfe5f0],
+      count: 8,
+      speed: [20, 80],
+      life: 600,
+      scale: [0.8, 0],
+      gravity: -40,
+      blend: 'NORMAL',
+    });
+    await this.wait(dur);
+  }
+
+  /** Dark vignette, the SUDDEN DEATH slam, then both wizards revive with a heartbeat pulse. */
+  private async stepSuddenDeath(dur: number): Promise<void> {
+    this.dim(0.5, 300);
+    this.vignette(1, 300);
+    this.cameras.main.shake(320, 0.014);
+    const red = this.add
+      .rectangle(ARENA_W / 2, ARENA_H / 2, 1200, 700, 0x9a0a30, 0)
+      .setDepth(52)
+      .setScrollFactor(0)
+      .setBlendMode(Phaser.BlendModes.ADD);
+    void this.tw({ targets: red, alpha: 0.2, duration: 360, yoyo: true, hold: dur * 0.3 });
+    const slam = this.banner('SUDDEN DEATH', {
+      size: 70,
+      color: '#ff2e63',
+      stroke: '#2a0010',
+      y: 160,
+      holdMs: 1000,
+    });
+    await this.wait(dur * 0.3);
+    const pulses: Array<Promise<void>> = [];
+    for (const side of ['left', 'right'] as const) {
+      const node = this.nodes[side];
+      const b = this.bodyPoint(side);
+      this.fx.glow(b.x, b.y, 0xff2e63, 4.5, 700);
+      this.fx.ring(b.x, b.y, 0xff6f8f, 2.4, 650, { squash: 0.5 });
+      this.fx.float(b.x, b.y - 120, '1 HP', { color: '#ff7a9a', size: 40 });
+      if (!node) continue;
+      const proxy = { t: 0 };
+      const dir = dirOf(side);
+      pulses.push(
+        this.tw({
+          targets: proxy,
+          t: dur * 0.7,
+          duration: dur * 0.7,
+          ease: 'Linear',
+          onUpdate: () => {
+            const k = heartbeatScale(proxy.t);
+            node.rig.root.setScale(dir * k, k);
+          },
+        }).then(() => {
+          node.rig.root.setScale(dir, 1);
+        }),
+      );
+    }
+    await Promise.all([...pulses, slam]);
+    red.destroy();
   }
 
   private async stepReveal(
@@ -1568,6 +1757,7 @@ export class ArenaScene extends Phaser.Scene {
       stroke: '#0c3a30',
       y: 110,
       holdMs: 450,
+      transient: true,
     });
     const { root, fx: body } = node.rig;
     tintWizard(node.rig, 0xbff3ff, true);
@@ -1609,6 +1799,7 @@ export class ArenaScene extends Phaser.Scene {
         stroke: '#4a1a00',
         y: 110,
         holdMs: 550,
+        transient: true,
       });
     }
     if (dmg <= 0) {
@@ -1685,12 +1876,12 @@ export class ArenaScene extends Phaser.Scene {
     await this.tw({
       targets: root,
       angle: dir * -(360 + 80),
-      x: BASE_X[side] + dir * 90,
+      x: this.bx(side) + dir * 90,
       alpha: 0.85,
       duration: dur * 0.9,
       ease: 'Cubic.easeOut',
     });
-    root.setAngle(dir * -80).setPosition(BASE_X[side] + dir * 90, GROUND_Y + 10);
+    root.setAngle(dir * -80).setPosition(this.bx(side) + dir * 90, GROUND_Y + 10);
     this.fx.burst(root.x, GROUND_Y + 10, {
       tint: 0xb8b4c8,
       count: 8,

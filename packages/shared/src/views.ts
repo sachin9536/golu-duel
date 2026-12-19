@@ -9,6 +9,8 @@ import type {
   ArenaId,
   CharacterId,
   CombatEvent,
+  HazardWarning,
+  MatchOptions,
   PlayerPassiveState,
   RoundEvent,
   ShieldInstance,
@@ -43,6 +45,8 @@ export interface LobbyMatchSummary {
   /** Slots that have joined the match. */
   joinedSlots: Slot[];
   round: number;
+  /** Options chosen by the creator (shown to both players). */
+  options: MatchOptions;
 }
 
 export interface LobbyState {
@@ -85,6 +89,12 @@ export interface MatchPlayerView {
   catSkin: CatSkin;
   combat: CombatantView | null;
   /**
+   * The seven draft picks (COMBAT_RULES §16.2; for a pre-2.1 match, the whole pool). Private to its
+   * owner during setup (null for the opponent, and null for you until you saved one); public to
+   * both once the match is active or over. The always-included cards are not listed here.
+   */
+  loadout: ActionId[] | null;
+  /**
    * Additive (server always sets it). False for a placeholder entry: `players[0]` can never be
    * null in the tuple type, so when slot 1 has not joined yet it is a placeholder with
    * `joined: false`. `players[1]` is null while slot 2 has not joined.
@@ -113,6 +123,18 @@ export interface MatchView {
   yourSlot: Slot;
   /** The arena for this match; chosen by the server when the match is created. Display text lives in ARENA_DISPLAY. */
   arena: { id: ArenaId };
+  /** Mode and turn timer chosen by the creator. */
+  options: MatchOptions;
+  /** Per-match maximum health: 100 standard, 60 quick. */
+  maxHealth: number;
+  /** Set in the round before a hazard round (null otherwise and outside planning). */
+  hazardWarning: HazardWarning | null;
+  /** True once the match went into sudden death. */
+  suddenDeath: boolean;
+  /** ISO time when the current round auto-locks (null: no timer, or not planning). */
+  roundDeadline: string | null;
+  /** Your own saved spellbook picks during setup (null when none saved yet). Same as players[you].loadout. */
+  yourLoadout: ActionId[] | null;
   /** The event of the current round (null on non-event rounds and before the match starts). */
   roundEvent: RoundEvent | null;
   /** Indexed by slot - 1. A slot may be null while waiting for the second player to join. */
@@ -121,7 +143,7 @@ export interface MatchView {
   yourLockedAction: ActionId | null;
   /** Your own locked prediction for the current round (private to you; never the opponent's). */
   yourLockedPrediction: ActionCategory | null;
-  /** Your action availability for the current round (empty outside planning). */
+  /** Your action availability for the current round (empty outside planning). Limited to your hand: loadout plus signature, ultimate and Banka Yadav. */
   availableActions: ActionAvailability[];
   /** Whether you already sent a manual taunt this round. */
   yourTauntUsed: boolean;

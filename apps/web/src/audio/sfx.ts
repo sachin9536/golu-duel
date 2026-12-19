@@ -48,6 +48,20 @@ export const SFX_IDS = [
   'cat_hiss',
   'cat_purr',
   'dialogue_blip',
+  // rules 2.1.0
+  'hazard_warning',
+  'hazard_eruption',
+  'hazard_blizzard',
+  'hazard_spirits',
+  'hazard_lightning',
+  'hazard_decree',
+  'hazard_tide',
+  'combo_overload',
+  'combo_shatter',
+  'combo_steam',
+  'sudden_death',
+  'timer_tick',
+  'hesitate_fizzle',
 ] as const;
 export type SfxId = (typeof SFX_IDS)[number];
 
@@ -457,6 +471,113 @@ export const SFX_RECIPES: Readonly<Record<SfxId, SfxRecipe>> = {
     tones: [t('square', 720, 760, 0, 0.05, 0.18), t('triangle', 1080, 1140, 0.04, 0.06, 0.12)],
     noises: [],
   },
+  hazard_warning: {
+    // low rumble swell with a two-note alarm
+    tones: [
+      { ...t('sawtooth', 50, 90, 0, 0.9, 0.35), swell: true },
+      t('triangle', 440, 440, 0.1, 0.18, 0.25),
+      t('triangle', 330, 330, 0.34, 0.22, 0.25),
+    ],
+    noises: [
+      { start: 0, dur: 0.9, gain: 0.2, filterFrom: 300, filterTo: 700, filterType: 'lowpass' },
+    ],
+  },
+  hazard_eruption: {
+    tones: [t('sine', 110, 28, 0, 0.9, 1), t('sawtooth', 70, 35, 0.05, 0.7, 0.3)],
+    noises: [
+      { start: 0, dur: 0.25, gain: 0.8, filterFrom: 6000, filterTo: 400, filterType: 'highpass' },
+      { start: 0.1, dur: 1.1, gain: 0.55, filterFrom: 900, filterTo: 90, filterType: 'lowpass' },
+    ],
+  },
+  hazard_blizzard: {
+    tones: [t('sine', 1400, 900, 0, 0.9, 0.08)],
+    noises: [
+      { start: 0, dur: 1.3, gain: 0.5, filterFrom: 900, filterTo: 3200, filterType: 'bandpass' },
+      { start: 0.5, dur: 0.6, gain: 0.3, filterFrom: 7000, filterTo: 9000, filterType: 'highpass' },
+    ],
+  },
+  hazard_spirits: {
+    tones: [
+      t('sine', 520, 300, 0, 0.9, 0.22),
+      t('sine', 524, 296, 0, 0.9, 0.22),
+      t('triangle', 260, 180, 0.2, 0.8, 0.15),
+    ],
+    noises: [
+      { start: 0, dur: 0.9, gain: 0.18, filterFrom: 2500, filterTo: 500, filterType: 'bandpass' },
+    ],
+  },
+  hazard_lightning: {
+    tones: [t('sawtooth', 2400, 90, 0, 0.18, 0.5), t('sine', 80, 30, 0.12, 0.8, 1)],
+    noises: [
+      { start: 0, dur: 0.2, gain: 1, filterFrom: 9000, filterTo: 1200, filterType: 'highpass' },
+      { start: 0.1, dur: 1, gain: 0.5, filterFrom: 600, filterTo: 80, filterType: 'lowpass' },
+    ],
+  },
+  hazard_decree: {
+    // two royal trumpet blasts, a fifth apart
+    tones: [
+      t('sawtooth', 392, 392, 0, 0.28, 0.28),
+      t('sawtooth', 392, 392, 0.3, 0.14, 0.28),
+      t('sawtooth', 587, 587, 0.46, 0.5, 0.3),
+      t('triangle', 1174, 1174, 0.46, 0.5, 0.1),
+    ],
+    noises: [],
+  },
+  hazard_tide: {
+    tones: [t('sine', 140, 60, 0.2, 0.7, 0.4)],
+    noises: [
+      {
+        start: 0,
+        dur: 1,
+        gain: 0.45,
+        filterFrom: 400,
+        filterTo: 2400,
+        filterType: 'bandpass',
+        swell: true,
+      },
+      { start: 0.9, dur: 0.6, gain: 0.35, filterFrom: 3000, filterTo: 500, filterType: 'lowpass' },
+    ],
+  },
+  combo_overload: {
+    tones: [t('square', 220, 880, 0, 0.12, 0.3), t('sine', 130, 35, 0.1, 0.5, 0.9)],
+    noises: [
+      { start: 0.08, dur: 0.5, gain: 0.7, filterFrom: 5000, filterTo: 300, filterType: 'highpass' },
+    ],
+  },
+  combo_shatter: {
+    tones: [t('triangle', 2200, 900, 0, 0.2, 0.3), t('triangle', 1700, 600, 0.05, 0.25, 0.25)],
+    noises: [
+      { start: 0, dur: 0.35, gain: 0.7, filterFrom: 9000, filterTo: 3000, filterType: 'highpass' },
+    ],
+  },
+  combo_steam: {
+    tones: [t('sine', 300, 120, 0, 0.4, 0.25)],
+    noises: [
+      { start: 0, dur: 0.8, gain: 0.55, filterFrom: 4000, filterTo: 1500, filterType: 'bandpass' },
+    ],
+  },
+  sudden_death: {
+    // a slow dread drone, then two heartbeat thumps
+    tones: [
+      { ...t('sawtooth', 60, 40, 0, 1.4, 0.35), swell: true },
+      t('sine', 62, 38, 1.2, 0.25, 0.9),
+      t('sine', 58, 34, 1.5, 0.3, 0.8),
+    ],
+    noises: [
+      { start: 0, dur: 1.4, gain: 0.2, filterFrom: 1200, filterTo: 150, filterType: 'lowpass' },
+    ],
+  },
+  timer_tick: {
+    tones: [t('square', 1500, 1300, 0, 0.035, 0.22), t('sine', 900, 700, 0, 0.05, 0.2)],
+    noises: [],
+  },
+  hesitate_fizzle: {
+    // a sputtering spell that dies
+    tones: [t('sawtooth', 520, 90, 0, 0.35, 0.18), t('triangle', 300, 60, 0.05, 0.3, 0.12)],
+    noises: [
+      { start: 0, dur: 0.35, gain: 0.25, filterFrom: 4000, filterTo: 600, filterType: 'bandpass' },
+    ],
+  },
 };
 
 /** Names callers (arena choreography, HUD, companion) might use that differ from the registry ids. */
@@ -495,6 +616,19 @@ export const SFX_ALIASES: Readonly<Record<string, SfxId>> = {
   deaths_embrace: 'ult_deaths_embrace',
   titans_bulwark: 'ult_titans_bulwark',
   shadow_feint: 'ult_shadow_feint',
+  hesitate: 'hesitate_fizzle',
+  timeout: 'hesitate_fizzle',
+  tick: 'timer_tick',
+  hazard: 'hazard_warning',
+  eruption: 'hazard_eruption',
+  blizzard: 'hazard_blizzard',
+  restless_spirits: 'hazard_spirits',
+  lightning_strike: 'hazard_lightning',
+  royal_decree: 'hazard_decree',
+  high_tide: 'hazard_tide',
+  overload: 'combo_overload',
+  shatter: 'combo_shatter',
+  steam: 'combo_steam',
   banka_yadav: 'banka',
   banka_yadav_attack: 'banka',
 };

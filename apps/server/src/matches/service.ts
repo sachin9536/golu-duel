@@ -5,19 +5,24 @@
  * broadcast AFTER the transaction committed.
  */
 import { randomBytes, randomInt } from 'node:crypto';
-import { and, eq } from 'drizzle-orm';
+import { and, asc, eq, lte } from 'drizzle-orm';
 import {
   ARENA_POOL,
+  DEFAULT_SPELLBOOKS,
   RULES_VERSION,
   createInitialState,
   createRecordingRandom,
   createSeededRandom,
   resolveRound,
   startNextRound,
+  isValidLoadout,
   validateAction,
+  type ActionId,
   type ArenaId,
   type CombatEvent,
+  type MatchOptions,
   type MatchState,
+  type RoundSubmission,
 } from '@golu/combat-engine';
 import {
   MANUAL_PHRASE_IDS,
@@ -28,6 +33,7 @@ import {
   type LeaderboardView,
   type LobbySnapshot,
   type LobbyState,
+  type MatchCreatePayload,
   type MatchDetail,
   type MatchSummary,
   type MatchView,
@@ -40,7 +46,15 @@ import {
 import type { Db } from '../db/client.js';
 import { matchEvents, matchPlayers, matchRounds, matches, playerTaunts } from '../db/schema.js';
 import { ServiceError } from './errors.js';
-import { isArenaId, isCharacterId, parseMatchState, parseSubmittedAction } from './guards.js';
+import {
+  isArenaId,
+  isCharacterId,
+  parseLoadout,
+  parseMatchOptions,
+  parseMatchState,
+  parseStoredAction,
+  parseSubmittedAction,
+} from './guards.js';
 import { KeyedMutex } from './mutex.js';
 import { outbound, type Done, type Effects, type Outbound } from './outbound.js';
 import {
@@ -82,6 +96,8 @@ export interface Actor {
 export interface MatchServiceDeps {
   db: Db;
   isOnline: (userId: string) => boolean;
+  /** Injectable clock (turn-timer deadlines). Defaults to the system clock. */
+  now?: () => Date;
 }
 
 const LOBBY_KEY = 'lobby';
@@ -109,9 +125,11 @@ export class MatchService {
   private readonly db: Db;
   private readonly ctx: ViewContext;
   private readonly locks = new KeyedMutex();
+  private readonly now: () => Date;
 
   constructor(deps: MatchServiceDeps) {
     this.db = deps.db;
+    this.now = deps.now ?? (() => new Date());
     this.ctx = { isOnline: deps.isOnline };
   }
 
@@ -187,7 +205,18 @@ export class MatchService {
 
   // ----------------------------------------------------------- lobby flows
 
-  createMatch(actor: Actor): Promise<Done<MatchView>> {
+  /** The deadline of a round that starts now, or null when the match has no turn timer. */
+  private deadlineFor(options: MatchOptions): Date | null {
+    return options.turnSeconds === null
+      ? null
+      : new Date(this.now().getTime() + options.turnSeconds * 1000);
+  }
+
+  createMatch(actor: Actor, payload: MatchCreatePayload = {}): Promise<Done<MatchView>> {
+    const options: MatchOptions = {
+      mode: payload.options?.mode ?? 'standard',
+      turnSeconds: payload.options?.turnSeconds ?? null,
+    };
     return this.locks.run(LOBBY_KEY, async () => {
       if (await findOpenMatch(this.db)) {
         throw new ServiceError('match_already_open', 'A match is already open');
@@ -202,6 +231,7 @@ export class MatchService {
               playerOneId: actor.id,
               rulesVersion: RULES_VERSION,
               arenaId: pickArena(),
+              optionsJson: options,
             })
             .returning({ id: matches.id });
           if (!m) throw new Error('match insert failed');
@@ -288,9 +318,19 @@ export class MatchService {
             'character_required',
           );
         }
+        // Spellbook (COMBAT_RULES §16.2): a sent loadout replaces the saved one; readying without
+        // either uses the recommended spellbook of the chosen character.
+        let loadout: ActionId[] | undefined = p.loadout;
+        if (loadout !== undefined && !isValidLoadout(loadout)) {
+          throw new ServiceError('invalid_payload', 'Invalid spellbook', 'invalid_loadout');
+        }
+        if (loadout === undefined && p.ready && parseLoadout(me.loadoutJson) === null) {
+          const character = isCharacterId(me.characterId) ? me.characterId : null;
+          if (character !== null) loadout = [...DEFAULT_SPELLBOOKS[character]];
+        }
         await tx
           .update(matchPlayers)
-          .set({ isReady: p.ready })
+          .set({ isReady: p.ready, ...(loadout !== undefined && { loadoutJson: loadout }) })
           .where(and(eq(matchPlayers.matchId, p.matchId), eq(matchPlayers.userId, actor.id)));
         const players = await getPlayers(tx, p.matchId);
         const [one, two] = [players.find((x) => x.slot === 1), players.find((x) => x.slot === 2)];
@@ -300,10 +340,18 @@ export class MatchService {
           isCharacterId(one.characterId) &&
           isCharacterId(two.characterId)
         ) {
+          const options = parseMatchOptions(match.optionsJson);
+          const picks = [one, two].map((row) => {
+            const saved = parseLoadout(row.loadoutJson);
+            if (saved === null) throw new Error('Ready player without a saved loadout');
+            return saved;
+          }) as [ActionId[], ActionId[]];
           const state = createInitialState([one.characterId, two.characterId], {
             arenaId: isArenaId(match.arenaId) ? match.arenaId : 'moonlit_plains',
+            options,
+            loadouts: picks,
           });
-          const now = new Date();
+          const now = this.now();
           await tx
             .update(matches)
             .set({
@@ -320,6 +368,7 @@ export class MatchService {
             phase: 'planning',
             rngSeed: randomBytes(16).toString('hex'),
             stateBefore: state,
+            deadlineAt: this.deadlineFor(options),
           });
           return true;
         }
@@ -360,6 +409,10 @@ export class MatchService {
           }
           throw new ServiceError('already_locked', 'You already locked an action this round');
         }
+        if (round.deadlineAt !== null && this.now() >= round.deadlineAt) {
+          // The sweep (or the next snapshot) auto-locks the missing players and resolves.
+          throw new ServiceError('wrong_phase', 'Time is up for this round', 'time_up');
+        }
         const state = parseMatchState(match.stateJson);
         const prediction = p.prediction ?? null;
         const validation = validateAction(state, idx(slot), {
@@ -369,7 +422,7 @@ export class MatchService {
         if (!validation.ok) {
           throw new ServiceError('action_rejected', 'Action not allowed', validation.reason);
         }
-        const now = new Date();
+        const now = this.now();
         const lock =
           slot === 1
             ? {
@@ -431,8 +484,8 @@ export class MatchService {
     round: RoundRow,
     players: readonly MatchPlayerRow[],
   ): Promise<void> {
-    const a1 = parseSubmittedAction(round.p1Action);
-    const a2 = parseSubmittedAction(round.p2Action);
+    const a1 = parseStoredAction(round.p1Action);
+    const a2 = parseStoredAction(round.p2Action);
     if (!a1 || !a2) throw new Error('Both actions must be locked');
     const state = parseMatchState(match.stateJson);
     // One recording source for the whole step so the round-event draws are persisted too.
@@ -495,8 +548,68 @@ export class MatchService {
         phase: 'planning',
         rngSeed: randomBytes(16).toString('hex'),
         stateBefore: nextState,
+        deadlineAt: this.deadlineFor(nextState.options),
       });
     }
+  }
+
+  // ---------------------------------------------------------- turn timer
+
+  /**
+   * Auto-locks `hesitate` for every player who has not locked once the round deadline has passed,
+   * then resolves exactly once through the normal path (COMBAT_RULES §16.6). The deadline is read
+   * from the database, so this survives a restart. Returns the effects to publish, one per round
+   * resolved (empty when nothing is overdue). `only` limits the check to one match.
+   */
+  async expireOverdue(only?: string): Promise<Effects[]> {
+    const now = this.now();
+    const due = await this.db
+      .select({ matchId: matchRounds.matchId, round: matchRounds.roundNumber })
+      .from(matchRounds)
+      .innerJoin(matches, eq(matches.id, matchRounds.matchId))
+      .where(
+        and(
+          eq(matchRounds.phase, 'planning'),
+          eq(matches.status, 'active'),
+          eq(matches.currentRound, matchRounds.roundNumber),
+          lte(matchRounds.deadlineAt, now),
+          ...(only !== undefined ? [eq(matchRounds.matchId, only)] : []),
+        ),
+      )
+      .orderBy(asc(matchRounds.deadlineAt));
+    const out: Effects[] = [];
+    for (const d of due) {
+      const effects = await this.expireRound(d.matchId, d.round);
+      if (effects) out.push(effects);
+    }
+    return out;
+  }
+
+  private expireRound(matchId: string, roundNumber: number): Promise<Effects | null> {
+    return this.locks.run(matchKey(matchId), async () => {
+      const resolved = await this.db.transaction(async (tx) => {
+        const match = await lockMatch(tx, matchId);
+        if (match?.status !== 'active' || match.currentRound !== roundNumber) return false;
+        const round = await lockRound(tx, matchId, roundNumber);
+        if (round?.phase !== 'planning' || round.deadlineAt === null) return false;
+        const at = this.now();
+        if (at < round.deadlineAt) return false;
+        const hesitate: RoundSubmission = { actionId: 'hesitate', prediction: null };
+        const lock = {
+          ...(round.p1LockedAt === null && { p1Action: hesitate, p1LockedAt: at }),
+          ...(round.p2LockedAt === null && { p2Action: hesitate, p2LockedAt: at }),
+        };
+        await tx
+          .update(matchRounds)
+          .set(lock)
+          .where(and(eq(matchRounds.matchId, matchId), eq(matchRounds.roundNumber, roundNumber)));
+        const players = await getPlayers(tx, matchId);
+        await this.resolveInTx(tx, match, { ...round, ...lock }, players);
+        return true;
+      });
+      if (!resolved) return null;
+      return this.resolvedEffects(await this.mustLoad(matchId), roundNumber);
+    });
   }
 
   private async updateMatchGuarded(
@@ -723,6 +836,7 @@ export class MatchService {
               playerTwoId: match.playerTwoId,
               rulesVersion: RULES_VERSION,
               arenaId: pickArena(),
+              optionsJson: parseMatchOptions(match.optionsJson),
               rematchOf: matchId,
             })
             .returning({ id: matches.id });

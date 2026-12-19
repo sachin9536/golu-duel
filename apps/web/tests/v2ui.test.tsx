@@ -4,6 +4,7 @@ import { getActionAvailability, createInitialState as engineState } from '@golu/
 import { ActionPanel } from '../src/ui/battle/ActionPanel';
 import { Battle } from '../src/ui/battle/Battle';
 import { buildActionGroups } from '../src/ui/battle/actions';
+import type { AppAction } from '../src/state/reducer';
 import { CharacterSelect } from '../src/ui/CharacterSelect';
 import { Settings } from '../src/ui/settings/Settings';
 import { Result } from '../src/ui/result/Result';
@@ -69,46 +70,72 @@ describe('v2 action cards', () => {
   });
 });
 
-describe('prediction picker', () => {
-  it('offers four categories plus No guess and shows cost and reward', () => {
+const bannerTexts = (actions: AppAction[]): string[] =>
+  actions.flatMap((a) => (a.type === 'banner/push' ? [a.banner.text] : []));
+
+describe('guess window', () => {
+  const pick = (id: string): void => {
+    fireEvent.click(screen.getByTestId(`action-${id}`));
+    fireEvent.click(screen.getByTestId('lock-in'));
+  };
+
+  it('is not a permanent row: it only exists after Lock In', () => {
     renderApp(<ActionPanel view={makeView()} />);
-    for (const c of ['attack', 'defence', 'utility', 'ultimate'])
-      expect(screen.getByTestId(`prediction-${c}`)).toBeTruthy();
-    expect(screen.getByTestId('prediction-none').getAttribute('aria-pressed')).toBe('true');
-    const text = screen.getByTestId('prediction-status').textContent;
-    expect(text).toContain('+1 mana');
-    expect(text).toContain('+2 mana, +10 charge');
+    expect(screen.queryByTestId('prediction-picker')).toBeNull();
+    fireEvent.click(screen.getByTestId('action-fireball'));
+    expect(screen.queryByTestId('prediction-picker')).toBeNull();
+    fireEvent.click(screen.getByTestId('lock-in'));
+    expect(screen.getByTestId('prediction-picker')).toBeTruthy();
   });
 
-  it('adds the surcharge to the lock button and sends the guess', async () => {
+  it('offers four categories, No guess and Back, with the cost and reward text', () => {
+    renderApp(<ActionPanel view={makeView()} />);
+    pick('fireball');
+    for (const c of ['attack', 'defence', 'utility', 'ultimate'])
+      expect(screen.getByTestId(`prediction-${c}`)).toBeTruthy();
+    expect(screen.getByTestId('prediction-none')).toBeTruthy();
+    expect(screen.getByTestId('guess-back')).toBeTruthy();
+    expect(screen.getByTestId('prediction-status').textContent).toContain('+1 mana (3 total)');
+    expect(screen.getByTestId('prediction-reason').textContent).toContain('+2 mana');
+    expect(screen.getByTestId('prediction-reason').textContent).toContain('+10 charge');
+  });
+
+  it('sends the action with the chosen guess, and only after the choice', async () => {
     const client = fakeClient();
     renderApp(<ActionPanel view={makeView()} />, { client });
-    fireEvent.click(screen.getByTestId('action-fireball'));
-    expect(screen.getByTestId('lock-in').textContent).toContain('2 mana');
+    pick('fireball');
+    expect(client.submitAction).not.toHaveBeenCalled();
     fireEvent.click(screen.getByTestId('prediction-defence'));
-    expect(screen.getByTestId('prediction-defence').getAttribute('aria-pressed')).toBe('true');
-    expect(screen.getByTestId('lock-in').textContent).toContain('3 mana');
-    fireEvent.click(screen.getByTestId('lock-in'));
     await waitFor(() => {
-      expect(client.submitAction).toHaveBeenCalled();
+      expect(client.submitAction).toHaveBeenCalledTimes(1);
     });
     const call = vi.mocked(client.submitAction).mock.calls[0];
     expect(call?.[1]).toBe('fireball');
     expect(call?.[2]).toBe('defence');
   });
 
-  it('sends no guess by default', async () => {
+  it('No guess sends without a prediction', async () => {
     const client = fakeClient();
     renderApp(<ActionPanel view={makeView()} />, { client });
-    fireEvent.click(screen.getByTestId('action-fireball'));
-    fireEvent.click(screen.getByTestId('lock-in'));
+    pick('fireball');
+    fireEvent.click(screen.getByTestId('prediction-none'));
     await waitFor(() => {
-      expect(client.submitAction).toHaveBeenCalled();
+      expect(client.submitAction).toHaveBeenCalledTimes(1);
     });
-    expect(vi.mocked(client.submitAction).mock.calls[0]?.[2] ?? null).toBeNull();
+    expect(vi.mocked(client.submitAction).mock.calls[0]?.[2]).toBeNull();
   });
 
-  it('is disabled with a reason on lockout', () => {
+  it('Back closes the window without sending and returns to choosing', () => {
+    const client = fakeClient();
+    renderApp(<ActionPanel view={makeView()} />, { client });
+    pick('fireball');
+    fireEvent.click(screen.getByTestId('guess-back'));
+    expect(screen.queryByTestId('prediction-picker')).toBeNull();
+    expect(client.submitAction).not.toHaveBeenCalled();
+    expect(screen.getByTestId('action-fireball').getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('on lockout it sends at once without a guess and says why', async () => {
     const view = makeView({
       round: 2,
       players: [
@@ -117,25 +144,28 @@ describe('prediction picker', () => {
       ],
     });
     const client = fakeClient();
-    renderApp(<ActionPanel view={view} />, { client });
-    expect(screen.getByTestId('prediction-reason').textContent).toContain('until round 4');
-    expect(screen.getByTestId('prediction-attack').getAttribute('aria-disabled')).toBe('true');
-    fireEvent.click(screen.getByTestId('prediction-attack'));
-    expect(screen.getByTestId('prediction-attack').getAttribute('aria-pressed')).toBe('false');
-    expect(screen.getByTestId('prediction-none').getAttribute('aria-pressed')).toBe('true');
+    const { dispatched } = renderApp(<ActionPanel view={view} />, { client });
+    pick('fireball');
+    expect(screen.queryByTestId('prediction-picker')).toBeNull();
+    await waitFor(() => {
+      expect(client.submitAction).toHaveBeenCalledTimes(1);
+    });
+    expect(vi.mocked(client.submitAction).mock.calls[0]?.[2]).toBeNull();
+    expect(bannerTexts(dispatched)).toEqual(['Guess on cooldown, back in round 4']);
   });
 
-  it('is disabled when mana cannot cover the card plus the surcharge, and drops a stale guess', () => {
+  it('without the mana for card + 1 it sends at once and says so', async () => {
     const view = makeView({
       players: [player(1, { combat: combatant('pyromancer', { mana: 2 }) }), player(2)],
     });
-    renderApp(<ActionPanel view={view} />);
-    fireEvent.click(screen.getByTestId('prediction-attack'));
-    expect(screen.getByTestId('prediction-attack').getAttribute('aria-pressed')).toBe('true');
-    fireEvent.click(screen.getByTestId('action-fireball')); // costs 2, +1 guess = 3 > 2 mana
-    expect(screen.getByTestId('prediction-reason').textContent).toContain('Needs 3 mana');
-    expect(screen.getByTestId('prediction-attack').getAttribute('aria-pressed')).toBe('false');
-    expect(screen.getByTestId('lock-in').textContent).toContain('2 mana');
+    const client = fakeClient();
+    const { dispatched } = renderApp(<ActionPanel view={view} />, { client });
+    pick('fireball'); // costs 2, +1 for the guess = 3 > 2 mana
+    expect(screen.queryByTestId('prediction-picker')).toBeNull();
+    await waitFor(() => {
+      expect(client.submitAction).toHaveBeenCalledTimes(1);
+    });
+    expect(bannerTexts(dispatched)).toEqual(['Not enough mana to guess']);
   });
 
   it('shows only your own locked guess and never the opponent’s', () => {
@@ -148,44 +178,42 @@ describe('prediction picker', () => {
       state: authedState({ match: view }),
     });
     expect(screen.getByTestId('own-prediction').textContent).toContain('Utility');
-    expect(screen.getByTestId('prediction-status').textContent).toContain('Your guess: Utility');
     expect(screen.getByTestId('opponent-locked').textContent).not.toMatch(/guess/i);
     expect(container.querySelectorAll('[data-testid="own-prediction"]')).toHaveLength(1);
   });
 });
 
-describe('battle HUD v2', () => {
-  it('shows the arena chip with a tap-to-explain modifier list', () => {
+describe('battle HUD v2 (info sheet)', () => {
+  it('keeps arena rules out of the HUD and opens them in the info sheet', () => {
     const view = makeView({ arena: { id: 'volcanic_crater' } });
     renderApp(<Battle view={view} />, { state: authedState({ match: view }) });
-    expect(screen.queryByTestId('hud-explain')).toBeNull();
-    fireEvent.click(screen.getByTestId('arena-chip'));
+    expect(screen.queryByTestId('info-sheet')).toBeNull();
+    expect(screen.queryByTestId('arena-modifiers')).toBeNull();
+    fireEvent.click(screen.getByTestId('info-button'));
     expect(screen.getByTestId('arena-modifiers').textContent).toContain('Fire attacks +3 damage');
-    expect(screen.getByTestId('hud-explain').textContent).toContain('Volcanic Crater');
-    fireEvent.click(screen.getByTestId('hud-explain'));
-    expect(screen.queryByTestId('hud-explain')).toBeNull();
+    expect(screen.getByTestId('info-sheet').textContent).toContain('Volcanic Crater');
+    fireEvent.click(screen.getByTestId('info-close'));
+    expect(screen.queryByTestId('info-sheet')).toBeNull();
   });
 
   it('counts down to the next round event when none is active', () => {
     const view = makeView({ round: 1 });
     renderApp(<Battle view={view} />, { state: authedState({ match: view }) });
-    expect(screen.queryByTestId('event-banner')).toBeNull();
-    expect(screen.getByTestId('event-chip').getAttribute('aria-label')).toContain(
-      'Next event in 2 rounds',
-    );
-    fireEvent.click(screen.getByTestId('event-chip'));
+    expect(screen.getByTestId('event-chip').getAttribute('data-active')).toBe('false');
+    fireEvent.click(screen.getByTestId('info-button'));
     expect(screen.getByTestId('event-next').textContent).toBe('Next event in 2 rounds');
   });
 
-  it('announces the active round event in a banner', () => {
+  it('flags the active round event on the info button and explains it in the sheet', () => {
     const view = makeView({ round: 3, roundEvent: { id: 'elemental_surge', element: 'ice' } });
     renderApp(<Battle view={view} />, { state: authedState({ match: view }) });
-    expect(screen.getByTestId('event-banner').textContent).toContain('Elemental Surge: Ice');
-    fireEvent.click(screen.getByTestId('event-chip'));
-    expect(screen.getByTestId('hud-explain').textContent).toContain('+4 damage');
+    expect(screen.getByTestId('info-button').getAttribute('data-alert')).toBe('event');
+    expect(screen.getByTestId('event-chip').getAttribute('data-active')).toBe('true');
+    fireEvent.click(screen.getByTestId('info-button'));
+    expect(screen.getByTestId('info-event').textContent).toContain('+4 damage');
   });
 
-  it('shows passive stack pips, Unbreakable and Elusive state with tap-to-explain', () => {
+  it('shows passive stack pips, Unbreakable and Elusive state in the sheet', () => {
     const view = makeView({
       round: 2,
       players: [
@@ -203,12 +231,13 @@ describe('battle HUD v2', () => {
       ],
     });
     renderApp(<Battle view={view} />, { state: authedState({ match: view }) });
+    expect(screen.queryByTestId('passive-1')).toBeNull();
+    fireEvent.click(screen.getByTestId('info-button'));
     expect(screen.getByTestId('passive-pips-1').getAttribute('data-stacks')).toBe('2');
     expect(screen.getByTestId('passive-pips-1').querySelectorAll('i.is-on')).toHaveLength(2);
     expect(screen.getByTestId('passive-state-2').textContent).toBe('Used');
-    expect(screen.queryByTestId('passive-tip-1')).toBeNull();
-    fireEvent.click(screen.getByTestId('passive-1'));
-    expect(screen.getByTestId('passive-tip-1').textContent).toContain('Rising Flames');
+    expect(screen.getByTestId('passive-1').textContent).toContain('Rising Flames');
+    expect(screen.getByTestId('passive-tip-1').textContent).toContain('Heat');
   });
 
   it('shows Elusive when active and the guess state for both fighters', () => {
@@ -226,6 +255,7 @@ describe('battle HUD v2', () => {
       ],
     });
     renderApp(<Battle view={view} />, { state: authedState({ match: view }) });
+    fireEvent.click(screen.getByTestId('info-button'));
     expect(screen.getByTestId('passive-state-1').textContent).toContain('Elusive');
     expect(screen.getByTestId('prediction-state-1').textContent).toContain('round 5');
     expect(screen.getByTestId('prediction-state-2').getAttribute('data-ready')).toBe('true');

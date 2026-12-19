@@ -3,7 +3,13 @@
  * boundary. The sender's identity always comes from the authenticated session, never a payload.
  */
 import { z } from 'zod';
-import { ACTION_CATEGORIES, ACTION_IDS, CHARACTER_IDS } from '@golu/combat-engine';
+import {
+  ACTION_CATEGORIES,
+  ACTION_IDS,
+  CHARACTER_IDS,
+  MATCH_MODES,
+  isValidLoadout,
+} from '@golu/combat-engine';
 import type {
   LeaderboardView,
   LobbyState,
@@ -53,7 +59,27 @@ export const MatchRefSchema = z.object({ matchId }).strict();
 export const CharacterSelectSchema = z
   .object({ matchId, characterId: z.enum(CHARACTER_IDS) })
   .strict();
-export const PlayerReadySchema = z.object({ matchId, ready: z.boolean() }).strict();
+/** Match options chosen by the creator (COMBAT_RULES §16.1). */
+export const MatchOptionsSchema = z
+  .object({
+    mode: z.enum(MATCH_MODES),
+    turnSeconds: z.union([z.literal(30), z.null()]),
+  })
+  .strict();
+/** `match:create` payload. `options` is optional (defaults to standard mode, no timer). */
+export const MatchCreateSchema = z.object({ options: MatchOptionsSchema.optional() }).strict();
+/** Exactly 7 distinct draft-pool actions (COMBAT_RULES §16.2). */
+export const LoadoutSchema = z
+  .array(z.enum(ACTION_IDS))
+  .length(7)
+  .refine((picks) => isValidLoadout(picks), 'Invalid spellbook');
+/**
+ * `player:ready`. `loadout` is optional: omit it to use the loadout you already saved, or the
+ * recommended spellbook for your character if none was saved. Sending it replaces the saved one.
+ */
+export const PlayerReadySchema = z
+  .object({ matchId, ready: z.boolean(), loadout: LoadoutSchema.optional() })
+  .strict();
 export const ActionSubmitSchema = z
   .object({
     matchId,
@@ -78,6 +104,8 @@ export const TauntSendSchema = z
   })
   .strict();
 
+export type MatchCreatePayload = z.infer<typeof MatchCreateSchema>;
+export type MatchOptionsPayload = z.infer<typeof MatchOptionsSchema>;
 export type MatchRefPayload = z.infer<typeof MatchRefSchema>;
 export type CharacterSelectPayload = z.infer<typeof CharacterSelectSchema>;
 export type PlayerReadyPayload = z.infer<typeof PlayerReadySchema>;
@@ -126,10 +154,7 @@ export interface ClientToServerEvents {
     payload: Record<string, never>,
     ack: (res: AckResponse<LobbySnapshot>) => void,
   ) => void;
-  'match:create': (
-    payload: Record<string, never>,
-    ack: (res: AckResponse<MatchView>) => void,
-  ) => void;
+  'match:create': (payload: MatchCreatePayload, ack: (res: AckResponse<MatchView>) => void) => void;
   'match:join': (payload: MatchRefPayload, ack: (res: AckResponse<MatchView>) => void) => void;
   'match:leave': (payload: MatchRefPayload, ack: (res: AckResponse) => void) => void;
   'character:select': (

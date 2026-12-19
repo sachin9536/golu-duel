@@ -1,10 +1,13 @@
 import { useState } from 'react';
-import type { CharacterId } from '@golu/combat-engine';
+import type { ActionId, CharacterId, MatchOptions } from '@golu/combat-engine';
 import { CHARACTER_IDS, CHARACTERS } from '@golu/combat-engine';
 import {
   ACTION_DISPLAY,
   ARENA_DISPLAY,
   CHARACTER_DISPLAY,
+  HAZARD_CADENCE_TEXT,
+  HAZARD_DISPLAY,
+  matchOptionsLabel,
   type MatchPlayerView,
   type MatchView,
 } from '@golu/shared';
@@ -14,6 +17,8 @@ import { playUi } from '../lib/sfx';
 import { CharacterArt } from './common/CharacterArt';
 import { GameButton } from './common/GameButton';
 import { Icon } from './common/Icon';
+import { SpellbookPicker } from './spellbook/SpellbookPicker';
+import { initialPicks, isComplete, counterText, recommendedPicks } from './spellbook/logic';
 import { CHARACTER_STAT_PIPS, MAX_PIPS, STAT_LABELS } from './characterStats';
 
 function statusText(p: MatchPlayerView | null): string {
@@ -24,11 +29,18 @@ function statusText(p: MatchPlayerView | null): string {
   return 'Still choosing…';
 }
 
+/** Matches stored before rules 2.1 carry no options. */
+function optionsOf(view: MatchView): MatchOptions | undefined {
+  return view.options;
+}
+
 export function CharacterSelect({ view }: { view: MatchView }) {
   const { audio } = useApp();
   const client = useClient();
   const [busy, setBusy] = useState(false);
   const [focus, setFocus] = useState<CharacterId | null>(null);
+  const [step, setStep] = useState<'wizard' | 'book'>('wizard');
+  const [draft, setDraft] = useState<{ char: CharacterId; picks: ActionId[] } | null>(null);
   const me = myPlayer(view);
   const opp = otherPlayer(view);
   if (!me) return null;
@@ -39,6 +51,16 @@ export function CharacterSelect({ view }: { view: MatchView }) {
   const ult = ACTION_DISPLAY[d.ultimateId];
   const arena = ARENA_DISPLAY[view.arena.id];
   const pips = CHARACTER_STAT_PIPS[shown];
+  const hazard = Object.values(HAZARD_DISPLAY).find((h) => h.arenaId === view.arena.id) ?? null;
+  const opts = optionsOf(view);
+  // Spellbook picks: your draft for this wizard, else your saved loadout, else the recommended seven.
+  const picks: ActionId[] =
+    me.characterId === null
+      ? []
+      : draft?.char === me.characterId
+        ? draft.picks
+        : initialPicks(me.characterId, me.loadout);
+  const canReady = me.characterId !== null && isComplete(picks);
 
   const run = async (fn: () => Promise<unknown>): Promise<void> => {
     audio.unlock();
@@ -48,7 +70,7 @@ export function CharacterSelect({ view }: { view: MatchView }) {
   };
 
   return (
-    <main className="scene select" data-testid="select-screen">
+    <main className="scene select" data-testid="select-screen" data-step={step}>
       <header className="select__head">
         <h1 className="select__title">Choose your wizard</h1>
         <div className="select__status">
@@ -98,10 +120,86 @@ export function CharacterSelect({ view }: { view: MatchView }) {
               <li key={m}>{m}</li>
             ))}
           </ul>
+          {hazard !== null && (
+            <p
+              className="arena-card__hazard"
+              data-testid="arena-hazard"
+              style={{ ['--hz' as string]: hazard.color }}
+            >
+              <span aria-hidden="true">{hazard.glyph}</span>
+              <span>
+                <b>
+                  {hazard.name} · {HAZARD_CADENCE_TEXT.toLowerCase()}.
+                </b>{' '}
+                {hazard.effect}
+              </span>
+            </p>
+          )}
+          {opts !== undefined && (
+            <p className="arena-card__opts" data-testid="select-options">
+              {matchOptionsLabel(opts)}
+            </p>
+          )}
         </div>
       </section>
 
-      <section className="stage" style={{ ['--char' as string]: d.color }} aria-label="Preview">
+      <div className="steps" role="tablist" aria-label="Setup steps">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={step === 'wizard'}
+          className={`steps__tab${step === 'wizard' ? ' is-on' : ''}`}
+          data-testid="step-wizard"
+          onClick={() => {
+            setStep('wizard');
+          }}
+        >
+          1. Wizard
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={step === 'book'}
+          className={`steps__tab${step === 'book' ? ' is-on' : ''}`}
+          data-testid="step-spellbook"
+          disabled={me.characterId === null}
+          onClick={() => {
+            setStep('book');
+          }}
+        >
+          2. Spellbook{me.characterId !== null && ` ${counterText(picks)}`}
+        </button>
+      </div>
+
+      {step === 'book' && me.characterId !== null && (
+        <>
+          {hazard !== null && (
+            <p className="hazardchip" style={{ ['--hz' as string]: hazard.color }}>
+              <span aria-hidden="true">{hazard.glyph}</span> {hazard.name}: {hazard.effect}
+            </p>
+          )}
+          <SpellbookPicker
+            character={me.characterId}
+            picks={picks}
+            frozen={me.ready}
+            onChange={(next) => {
+              setDraft({ char: me.characterId ?? shown, picks: next });
+            }}
+            onRecommended={() => {
+              if (me.characterId === null) return;
+              playUi(audio, 'ui_pop');
+              setDraft({ char: me.characterId, picks: recommendedPicks(me.characterId) });
+            }}
+          />
+        </>
+      )}
+
+      <section
+        hidden={step !== 'wizard'}
+        className="stage"
+        style={{ ['--char' as string]: d.color }}
+        aria-label="Preview"
+      >
         <div className="stage__spot" aria-hidden="true" />
         <div className="stage__art" key={shown}>
           <CharacterArt id={shown} size={190} idle />
@@ -155,7 +253,7 @@ export function CharacterSelect({ view }: { view: MatchView }) {
         </div>
       </section>
 
-      <div className="roster" role="group" aria-label="Wizards">
+      <div className="roster" role="group" aria-label="Wizards" hidden={step !== 'wizard'}>
         {CHARACTER_IDS.map((id) => {
           const cd = CHARACTER_DISPLAY[id];
           const selected = me.characterId === id;
@@ -202,9 +300,13 @@ export function CharacterSelect({ view }: { view: MatchView }) {
             sfx={me.ready ? 'ui_click' : 'ui_pop'}
             data-testid="ready-toggle"
             aria-pressed={me.ready}
-            disabled={busy || me.characterId === null}
+            disabled={busy || (!me.ready && !canReady)}
             onClick={() => {
-              void run(() => client.setReady(view.matchId, !me.ready));
+              void run(() =>
+                me.ready
+                  ? client.setReady(view.matchId, false)
+                  : client.setReady(view.matchId, true, picks),
+              );
             }}
           >
             {me.ready ? (
@@ -213,6 +315,8 @@ export function CharacterSelect({ view }: { view: MatchView }) {
               </>
             ) : me.characterId === null ? (
               'Pick a wizard first'
+            ) : !canReady ? (
+              `Pick ${counterText(picks)} spells`
             ) : (
               'READY!'
             )}

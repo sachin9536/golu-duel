@@ -130,6 +130,34 @@ const SAMPLES: Record<CombatEventType, CombatEvent> = {
   ULTIMATE_READY: { type: 'ULTIMATE_READY', player: 0 },
   MATCH_ENDED: { type: 'MATCH_ENDED', outcome: { kind: 'win', winner: 1 } },
   ROUND_STARTED: { type: 'ROUND_STARTED', round: 3, manaGained: [2, 2] },
+  HAZARD_WARNING: { type: 'HAZARD_WARNING', hazardId: 'eruption', onRound: 5 },
+  HAZARD_TRIGGERED: {
+    type: 'HAZARD_TRIGGERED',
+    hazardId: 'eruption',
+    round: 5,
+    effects: [
+      {
+        player: 0,
+        damage: 8,
+        absorbedByShield: 0,
+        healthDamage: 8,
+        healthAfter: 70,
+        shieldGained: 0,
+        status: null,
+      },
+      {
+        player: 1,
+        damage: 8,
+        absorbedByShield: 3,
+        healthDamage: 5,
+        healthAfter: 60,
+        shieldGained: 0,
+        status: null,
+      },
+    ],
+  },
+  COMBO_TRIGGERED: { type: 'COMBO_TRIGGERED', attacker: 0, target: 1, combo: 'overload', bonus: 6 },
+  SUDDEN_DEATH: { type: 'SUDDEN_DEATH', round: 7 },
 };
 
 describe('formatEvent', () => {
@@ -196,5 +224,31 @@ describe('formatEvent', () => {
     expect(
       formatEvent({ ...SAMPLES.ACTION_REVEALED, prediction: 'utility' } as CombatEvent, names).text,
     ).toContain('guessed Utility');
+  });
+});
+
+describe('rules 2.1 log lines', () => {
+  it('words a timed-out player as hesitating, never as a card', () => {
+    const line = formatEvent(
+      { type: 'ACTION_REVEALED', player: 1, actionId: 'hesitate', prediction: null },
+      names,
+    );
+    expect(line.text).toContain('Ravi');
+    expect(line.text).toContain('hesitated');
+    expect(line.minor).toBe(false);
+  });
+
+  it('words combos, hazards and sudden death', () => {
+    expect(
+      formatEvent(
+        { type: 'COMBO_TRIGGERED', attacker: 0, target: 1, combo: 'shatter', bonus: 5 },
+        names,
+      ).text,
+    ).toMatch(/Shatter.*Asha.*Ravi.*\+5/);
+    expect(
+      formatEvent({ type: 'HAZARD_TRIGGERED', hazardId: 'blizzard', round: 5, effects: [] }, names)
+        .text,
+    ).toContain('Blizzard');
+    expect(formatEvent({ type: 'SUDDEN_DEATH', round: 6 }, names).text).toContain('Sudden Death');
   });
 });

@@ -1,7 +1,8 @@
 /**
- * Deterministic balance simulator for rules 2.0.0 (docs/UPGRADE_BALANCE.md).
+ * Deterministic balance simulator for rules 2.1.0 (docs/UPGRADE_BALANCE.md).
  *
- * Run: npm run simulate -w @golu/combat-engine -- [--matches N] [--seed S] [--arena ID] [--json]
+ * Run: npm run simulate -w @golu/combat-engine -- [--matches N] [--seed S] [--arena ID]
+ *      [--mode standard|quick|both] [--json]
  *  or: node --conditions=@golu/source --import tsx packages/combat-engine/scripts/simulate.ts
  *
  * Heuristic bots (greedy, defensive, predicting/bluffing) play the real engine flow. All randomness
@@ -14,6 +15,8 @@ import {
   ACTION_IDS,
   ARENA_POOL,
   CHARACTER_IDS,
+  DEFAULT_SPELLBOOKS,
+  DRAFT_POOL,
   PREDICTION,
   createInitialState,
   createSeededRandom,
@@ -28,6 +31,7 @@ import type {
   ArenaId,
   CharacterId,
   CombatEvent,
+  MatchMode,
   MatchState,
   PlayerIndex,
   RandomSource,
@@ -41,6 +45,42 @@ type BotStyle = (typeof BOT_STYLES)[number];
 /** Seeded float in [0,1) built on the engine's integer source. */
 function nextFloat(rng: RandomSource): number {
   return rng.nextInt(1_000_000) / 1_000_000;
+}
+
+type DraftKind = 'default' | 'biased';
+
+/**
+ * Deterministic style-biased draft: rank the draft pool by a style weight (ties broken by pool order)
+ * and take the top seven. Greedy wants damage, defensive wants shields and escapes, predictor wants
+ * tricks and utility.
+ */
+function draftBiased(style: BotStyle): readonly ActionId[] {
+  const weight = (id: ActionId): number => {
+    const c = ACTIONS[id];
+    if (style === 'greedy')
+      return c.baseDamage + c.manaSteal * 2 + (c.appliesStatus !== null ? 3 : 0);
+    if (style === 'defensive') {
+      return (
+        (c.shield?.amount ?? 0) +
+        c.selfHeal +
+        (['dodge', 'counterspell', 'spell_reflection'].includes(id) ? 12 : 0)
+      );
+    }
+    return (
+      (['decoy_spell', 'fake_ultimate', 'khushi_steal', 'billi_summon', 'counterspell'].includes(id)
+        ? 20
+        : 0) +
+      c.baseDamage / 2
+    );
+  };
+  return DRAFT_POOL.map((id, i) => ({ id, i, w: weight(id) }))
+    .sort((a, b) => b.w - a.w || a.i - b.i)
+    .slice(0, 7)
+    .map((x) => x.id);
+}
+
+function draftLoadout(char: CharacterId, style: BotStyle, kind: DraftKind): readonly ActionId[] {
+  return kind === 'default' ? DEFAULT_SPELLBOOKS[char] : draftBiased(style);
 }
 
 interface BotMemory {
@@ -128,7 +168,19 @@ function chooseAction(
   const oppSeen = mem.seen.attack + mem.seen.ultimate;
   const oppTotal = oppSeen + mem.seen.defence + mem.seen.utility;
   const attackBelief = oppTotal === 0 ? 0.5 : (oppSeen + 1) / (oppTotal + 2);
-  const avail = getActionAvailability(state, me).filter((a) => a.available);
+  let avail = getActionAvailability(state, me).filter((a) => a.available);
+  if (state.suddenDeath) {
+    // Sudden death at 1 health is a pure mind game: mix attacking, trap defences (counter or
+    // reflect punish an attacker) and plain safe defence, so ties are not forced by the bot.
+    const roll = nextFloat(rng);
+    const isAttack = (id: ActionId): boolean => ACTIONS[id].targetsOpponent;
+    const isTrap = (id: ActionId): boolean => id === 'counterspell' || id === 'spell_reflection';
+    const isSafe = (id: ActionId): boolean =>
+      id === 'dodge' || ACTIONS[id].shield !== null || isTrap(id);
+    const pick = roll < 0.4 ? isAttack : roll < 0.7 ? isTrap : isSafe;
+    const filtered = avail.filter((a) => pick(a.actionId));
+    if (filtered.length > 0) avail = filtered;
+  }
   let best: ActionId = 'dodge';
   let bestScore = -Infinity;
   for (const a of avail) {
@@ -167,6 +219,10 @@ interface GlobalStats {
   predCorrect: number;
   predFoiled: number;
   events: Record<string, number>;
+  hazards: Record<string, number>;
+  combos: Record<string, number>;
+  comboBonus: number;
+  suddenDeaths: number;
   eventRounds: number;
   roundsTotal: number;
 }
@@ -188,6 +244,7 @@ function absorb(stats: GlobalStats, events: readonly CombatEvent[]): void {
   for (const e of events) {
     switch (e.type) {
       case 'ACTION_REVEALED':
+        if (e.actionId === 'hesitate') break;
         stats.actionPicks[e.actionId] = (stats.actionPicks[e.actionId] ?? 0) + 1;
         stats.totalActions++;
         break;
@@ -202,6 +259,16 @@ function absorb(stats: GlobalStats, events: readonly CombatEvent[]): void {
       case 'ROUND_EVENT':
         stats.events[e.event.id] = (stats.events[e.event.id] ?? 0) + 1;
         break;
+      case 'HAZARD_TRIGGERED':
+        stats.hazards[e.hazardId] = (stats.hazards[e.hazardId] ?? 0) + 1;
+        break;
+      case 'COMBO_TRIGGERED':
+        stats.combos[e.combo] = (stats.combos[e.combo] ?? 0) + 1;
+        stats.comboBonus += e.bonus;
+        break;
+      case 'SUDDEN_DEATH':
+        stats.suddenDeaths++;
+        break;
       default:
         break;
     }
@@ -213,6 +280,7 @@ interface MatchResult {
   rounds: number;
   capped: boolean;
   usedUltimate: boolean;
+  suddenDeath: boolean;
 }
 
 function playMatch(
@@ -221,11 +289,17 @@ function playMatch(
   styles: readonly [BotStyle, BotStyle],
   seed: string,
   stats: GlobalStats,
+  mode: MatchMode,
+  kind: DraftKind,
 ): MatchResult {
   const matchRng = createSeededRandom(`${seed}|match`);
   const botRng = [createSeededRandom(`${seed}|bot0`), createSeededRandom(`${seed}|bot1`)] as const;
   const memory = [newMemory(), newMemory()] as const;
-  let state = createInitialState(chars, { arenaId: arena });
+  let state = createInitialState(chars, {
+    arenaId: arena,
+    options: { mode },
+    loadouts: [draftLoadout(chars[0], styles[0], kind), draftLoadout(chars[1], styles[1], kind)],
+  });
   let usedUltimate = false;
   let capped = false;
   for (;;) {
@@ -254,7 +328,7 @@ function playMatch(
     const [p0, p1] = state.players;
     if (p0.health !== p1.health) winner = p0.health > p1.health ? 0 : 1;
   }
-  return { winner, rounds: state.round, capped, usedUltimate };
+  return { winner, rounds: state.round, capped, usedUltimate, suddenDeath: state.suddenDeath };
 }
 
 function arg(name: string, fallback: string): string {
@@ -271,11 +345,16 @@ const median = (xs: number[]): number => {
 };
 const mean = (xs: number[]): number => xs.reduce((a, b) => a + b, 0) / Math.max(1, xs.length);
 
-function main(): void {
+interface ModeReport {
+  text: string;
+  json: unknown;
+  ok: boolean;
+}
+
+function runMode(mode: MatchMode): ModeReport {
   const matchesPerCell = Number(arg('matches', '400'));
-  const seed = arg('seed', 'golu-v2');
+  const seed = arg('seed', 'golu-v21');
   const onlyArena = arg('arena', '');
-  const asJson = process.argv.includes('--json');
   const arenas = ARENA_POOL.filter((a) => onlyArena === '' || a === onlyArena);
   const stats: GlobalStats = {
     actionPicks: {},
@@ -287,10 +366,17 @@ function main(): void {
     predCorrect: 0,
     predFoiled: 0,
     events: {},
+    hazards: {},
+    combos: {},
+    comboBonus: 0,
+    suddenDeaths: 0,
     eventRounds: 0,
     roundsTotal: 0,
   };
   const overall = newTally();
+  const sdTally = newTally();
+  let sdMatches = 0;
+  const byKind: Record<DraftKind, Tally> = { default: newTally(), biased: newTally() };
   // key: `${a}|${b}` ordered; per arena: `${a}|${b}|${arena}`
   const ordered = new Map<string, Tally>();
   const byArena = new Map<string, Tally>();
@@ -312,8 +398,23 @@ function main(): void {
             BOT_STYLES[i % 3] ?? 'greedy',
             BOT_STYLES[Math.floor(i / 3) % 3] ?? 'greedy',
           ] as const;
-          const r = playMatch([a, b], arena, styles, `${seed}|${a}|${b}|${arena}|${i}`, stats);
+          // Spellbooks alternate every 9 matches: the default presets, then style-biased drafts.
+          const kind: DraftKind = Math.floor(i / 9) % 2 === 0 ? 'default' : 'biased';
+          const r = playMatch(
+            [a, b],
+            arena,
+            styles,
+            `${seed}|${mode}|${a}|${b}|${arena}|${i}`,
+            stats,
+            mode,
+            kind,
+          );
           stats.matches++;
+          if (r.suddenDeath) {
+            sdMatches++;
+            record(sdTally, r.winner, r.rounds, r.capped);
+          }
+          record(byKind[kind], r.winner, r.rounds, r.capped);
           if (r.usedUltimate) stats.matchesWithUltimate++;
           for (const t of [
             overall,
@@ -393,12 +494,18 @@ function main(): void {
   const avg = mean(overall.rounds);
   const pairOk = Math.max(worstPair.rate, 1 - worstPair.rate) <= 0.6;
   const shiftOk = worstShift.maxShift <= 0.1;
-  const lenOk = med >= 7 && med <= 12;
+  const [lenLo, lenHi] = mode === 'quick' ? [4, 9] : [7, 12];
+  const lenOk = med >= lenLo && med <= lenHi;
 
   const out: string[] = [];
-  out.push(`Golu Duel balance simulation (rules 2.0.0, heuristic bots, not human players)`);
+  out.push(
+    `Golu Duel balance simulation (rules 2.1.0, mode=${mode}, heuristic bots, not human players)`,
+  );
   out.push(
     `seed="${seed}" matchesPerOrderedPairPerArena=${matchesPerCell} arenas=${arenas.length} total=${stats.matches} roundCap=${ROUND_CAP}`,
+  );
+  out.push(
+    `spellbooks: first 9 of every 18 matches use the default presets, the next 9 use deterministic style-biased drafts of 7 pool actions`,
   );
   out.push(
     `bot styles: ${BOT_STYLES.join(', ')} (all 9 ordered style pairs cycled deterministically)`,
@@ -450,6 +557,26 @@ function main(): void {
     `Match length: mean=${avg.toFixed(2)} median=${med} min=${Math.min(...overall.rounds)} max=${Math.max(...overall.rounds)} capped(${ROUND_CAP})=${overall.capped} draws=${overall.draws} (${pct(overall.draws / overall.matches)})`,
   );
   out.push(
+    `Sudden death: entered in ${sdMatches} of ${stats.matches} matches (${pct(sdMatches / stats.matches)}); of those, draws ${sdTally.draws} (${pct(sdTally.draws / Math.max(1, sdMatches))}), decisive ${sdTally.matches - sdTally.draws}`,
+  );
+  out.push(
+    `Draw rate by spellbook: default ${pct(byKind.default.draws / Math.max(1, byKind.default.matches))} (${byKind.default.matches} matches), biased ${pct(byKind.biased.draws / Math.max(1, byKind.biased.matches))} (${byKind.biased.matches} matches); median rounds default ${median(byKind.default.rounds)}, biased ${median(byKind.biased.rounds)}`,
+  );
+  out.push(
+    `Hazards triggered: ${Object.entries(stats.hazards)
+      .sort()
+      .map(([k, n]) => `${k}=${n}`)
+      .join(' ')}`,
+  );
+  out.push(
+    `Combos triggered: ${Object.entries(stats.combos)
+      .sort()
+      .map(([k, n]) => `${k}=${n}`)
+      .join(
+        ' ',
+      )} (${(Object.values(stats.combos).reduce((x, y) => x + y, 0) / stats.matches).toFixed(2)} per match, total bonus ${stats.comboBonus})`,
+  );
+  out.push(
     `Ultimates: ${stats.ultimateUses} uses in ${stats.matches} matches (${(stats.ultimateUses / stats.matches).toFixed(2)} per match); ${pct(stats.matchesWithUltimate / stats.matches)} of matches had at least one`,
   );
   out.push(
@@ -476,17 +603,33 @@ function main(): void {
     `TARGET arena shift <= 10pp: ${shiftOk ? 'PASS' : 'FAIL'} (worst ${worstShift.a} vs ${worstShift.b} in ${worstShift.maxShiftArena} = ${(worstShift.maxShift * 100).toFixed(1)}pp)`,
   );
   out.push(
-    `TARGET median length 7-12 rounds: ${lenOk ? 'PASS' : 'FAIL'} (median ${med}, mean ${avg.toFixed(2)})`,
+    `TARGET median length ${lenLo}-${lenHi} rounds: ${lenOk ? 'PASS' : 'FAIL'} (median ${med}, mean ${avg.toFixed(2)})`,
   );
 
-  if (asJson) {
+  return {
+    text: out.join('\n'),
+    json: { mode, seed, matchesPerCell, rows, stats, median: med, mean: avg, draws: overall.draws },
+    ok: pairOk && shiftOk && lenOk,
+  };
+}
+
+function main(): void {
+  const modeArg = arg('mode', 'both');
+  const modes: MatchMode[] =
+    modeArg === 'standard' ? ['standard'] : modeArg === 'quick' ? ['quick'] : ['standard', 'quick'];
+  const reports = modes.map((m) => runMode(m));
+  if (process.argv.includes('--json')) {
     console.info(
-      JSON.stringify({ seed, matchesPerCell, rows, stats, median: med, mean: avg }, null, 2),
+      JSON.stringify(
+        reports.map((r) => r.json),
+        null,
+        2,
+      ),
     );
   } else {
-    console.info(out.join('\n'));
+    console.info(reports.map((r) => r.text).join('\n\n=====\n\n'));
   }
-  if (!(pairOk && shiftOk && lenOk)) process.exitCode = 1;
+  if (!reports.every((r) => r.ok)) process.exitCode = 1;
 }
 
 main();

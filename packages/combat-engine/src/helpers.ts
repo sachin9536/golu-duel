@@ -1,4 +1,12 @@
-import type { PlayerIndex, PlayerState, StatusEffect, StatusId } from './types.js';
+import { LIMITS } from './config.js';
+import type {
+  CombatEvent,
+  PlayerIndex,
+  PlayerState,
+  ShieldSource,
+  StatusEffect,
+  StatusId,
+} from './types.js';
 
 export function totalShield(p: PlayerState): number {
   return p.shields.reduce((sum, s) => sum + s.amount, 0);
@@ -29,4 +37,44 @@ export function clamp(n: number, min: number, max: number): number {
 /** Deep clone of plain JSON data (engine state contains only JSON-safe values). */
 export function cloneState<T>(value: T): T {
   return structuredClone(value);
+}
+
+/** Adds a shield instance, truncated so the combined shield never exceeds the cap. */
+export function addShield(
+  p: PlayerState,
+  baseAmount: number,
+  expiresAfterRound: number,
+  source: ShieldSource,
+  events: CombatEvent[],
+  bonus: number,
+): void {
+  const requested = baseAmount + bonus;
+  const room = Math.max(0, LIMITS.maxShield - totalShield(p));
+  const amount = Math.min(requested, room);
+  if (amount > 0) p.shields.push({ amount, expiresAfterRound, source });
+  events.push({
+    type: 'SHIELD_GAINED',
+    player: p.index,
+    source,
+    amount,
+    requested,
+    expiresAfterRound,
+    shieldTotal: totalShield(p),
+  });
+}
+
+/** Absorbs damage from shields, soonest-expiring first. Returns the absorbed amount. */
+export function absorbWithShields(p: PlayerState, damage: number): number {
+  let remaining = damage;
+  const order = p.shields
+    .map((s, i) => ({ s, i }))
+    .sort((a, b) => a.s.expiresAfterRound - b.s.expiresAfterRound || a.i - b.i);
+  for (const { s } of order) {
+    if (remaining <= 0) break;
+    const take = Math.min(s.amount, remaining);
+    s.amount -= take;
+    remaining -= take;
+  }
+  p.shields = p.shields.filter((s) => s.amount > 0);
+  return damage - remaining;
 }

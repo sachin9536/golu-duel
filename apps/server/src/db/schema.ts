@@ -85,6 +85,8 @@ export const matches = pgTable(
     rulesVersion: text('rules_version').notNull(),
     /** Arena chosen by the server when the match was created; null for pre-2.0.0 matches. */
     arenaId: text('arena_id'),
+    /** Creator-chosen options (rules 2.1.0): { mode, turnSeconds }. `{}` means defaults. */
+    optionsJson: jsonb('options_json').notNull().default({}),
     currentRound: integer('current_round').notNull().default(0),
     stateVersion: integer('state_version').notNull().default(0),
     stateJson: jsonb('state_json'),
@@ -127,6 +129,8 @@ export const matchPlayers = pgTable(
     damageDealt: integer('damage_dealt').notNull().default(0),
     damageReceived: integer('damage_received').notNull().default(0),
     actionCounts: jsonb('action_counts').notNull().default({}),
+    /** Private spellbook picks (7 draft actions) saved during setup; null until chosen. */
+    loadoutJson: jsonb('loadout_json'),
   },
   (t) => [
     primaryKey({ columns: [t.matchId, t.slot] }),
@@ -157,9 +161,14 @@ export const matchRounds = pgTable(
     stateAfter: jsonb('state_after'),
     createdAt: tz('created_at').notNull().defaultNow(),
     resolvedAt: tz('resolved_at'),
+    /** Turn-timer deadline (rules 2.1.0); null when the match has no timer. */
+    deadlineAt: tz('deadline_at'),
   },
   (t) => [
     primaryKey({ columns: [t.matchId, t.roundNumber] }),
+    index('match_rounds_deadline_idx')
+      .on(t.deadlineAt)
+      .where(sql`${t.phase} = 'planning' and ${t.deadlineAt} is not null`),
     check('match_rounds_phase_check', sql`${t.phase} in ('planning', 'resolved')`),
   ],
 );

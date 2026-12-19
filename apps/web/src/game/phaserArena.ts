@@ -7,6 +7,8 @@ import type { MatchView, RoundResolutionView, Slot } from '@golu/shared';
 import type { SfxId } from '../audio/sfx';
 import { MAX_REDUCED_PLAN_MS, planResolution } from './choreography';
 import { ARENA_H, ARENA_W, ArenaScene } from './arenaScene';
+import { resetSafeBand, setSafeBand } from './fxMath';
+import { DEFAULT_INSETS, stageFrame, type Insets, type StageMode } from './stageFrame';
 import type { ArenaController } from './types';
 
 const READY_TIMEOUT_MS = 5000;
@@ -25,20 +27,16 @@ async function loadDisplayFont(): Promise<void> {
   }
 }
 
-/**
- * The 800x450 world is scaled to fill its container: cover when the aspect allows it, but never
- * so far that the wizards (x 205 / 595) or their heads are cropped. Any leftover space is filled by
- * the CSS sky gradient and a soft edge mask, so there are no black bands.
- */
-export function stageScale(cw: number, ch: number): number {
-  const fit = Math.min(cw / ARENA_W, ch / ARENA_H);
-  const cover = Math.max(cw / ARENA_W, ch / ARENA_H);
-  return Math.max(fit, Math.min(cover, cw / (cw < ch ? 570 : 640), ch / 370));
-}
+export { stageScale } from './stageFrame';
 
 export async function createArenaController(
   container: HTMLElement,
-  opts: { reducedMotion: boolean; onSfx?: (id: SfxId) => void },
+  opts: {
+    reducedMotion: boolean;
+    stageMode?: StageMode | null;
+    stageInsets?: Insets;
+    onSfx?: (id: SfxId) => void;
+  },
 ): Promise<ArenaController> {
   await loadDisplayFont();
   let markReady: () => void = () => undefined;
@@ -56,13 +54,38 @@ export async function createArenaController(
   const host = document.createElement('div');
   host.className = 'arena__host';
   container.appendChild(host);
+  let stageMode: StageMode | null = opts.stageMode ?? null;
+  let insets: Insets | undefined = opts.stageInsets;
+  let watching = false;
+  let reduced = opts.reducedMotion;
+  let frameKey = '';
+  let lastMode: StageMode | null = null;
+  /** Sizes and places the 800x450 host: CHOOSE leaves room for the HUD, WATCH fills the area. */
   const fitHost = (): void => {
     const cw = container.clientWidth;
     const ch = container.clientHeight;
     if (cw <= 0 || ch <= 0) return;
-    const k = stageScale(cw, ch);
-    host.style.width = `${String(Math.round(ARENA_W * k))}px`;
-    host.style.height = `${String(Math.round(ARENA_H * k))}px`;
+    const mode: StageMode = stageMode ?? (watching ? 'watch' : 'choose');
+    const f = stageFrame(cw, ch, mode, insets ?? DEFAULT_INSETS[mode]);
+    const key = [cw, ch, mode, f.left, f.top, f.width].join('/');
+    if (key === frameKey) return;
+    frameKey = key;
+    const st = host.style;
+    // Smooth slide/scale between phases; reduced motion snaps (the HUD fades instead).
+    const animateMove = !reduced && lastMode !== null && lastMode !== mode;
+    lastMode = mode;
+    st.transition = !animateMove
+      ? 'none'
+      : 'width 360ms cubic-bezier(0.22,1,0.36,1), height 360ms cubic-bezier(0.22,1,0.36,1), left 360ms cubic-bezier(0.22,1,0.36,1), top 360ms cubic-bezier(0.22,1,0.36,1)';
+    st.position = 'absolute';
+    st.bottom = 'auto';
+    st.transform = 'none';
+    st.width = `${String(Math.round(f.width))}px`;
+    st.height = `${String(Math.round(f.height))}px`;
+    st.left = `${String(Math.round(f.left))}px`;
+    st.top = `${String(Math.round(f.top))}px`;
+    setSafeBand(f.visibleX.min, f.visibleX.max);
+    scene.setLayout(f.layout === 'tall');
   };
   fitHost();
   const game = new Phaser.Game({
@@ -96,6 +119,7 @@ export async function createArenaController(
     if (timeoutId !== undefined) clearTimeout(timeoutId);
   }
   scene.setReduced(opts.reducedMotion);
+  fitHost();
 
   const observer =
     typeof ResizeObserver === 'function'
@@ -113,19 +137,26 @@ export async function createArenaController(
 
   let pending = 0;
   let destroyed = false;
-  let reduced = opts.reducedMotion;
 
   return {
     async playResolution(resolution: RoundResolutionView, viewerSlot: Slot): Promise<void> {
       // If we are falling behind (e.g. the tab was hidden), skip straight to the snapshot.
       if (destroyed || pending > 1) return;
       pending += 1;
+      if (stageMode === null) {
+        watching = true;
+        fitHost();
+      }
       try {
         await scene.runPlan(
           planResolution(resolution, viewerSlot, reduced ? MAX_REDUCED_PLAN_MS : undefined),
         );
       } finally {
         pending -= 1;
+        if (pending === 0 && watching) {
+          watching = false;
+          fitHost();
+        }
       }
     },
     setSnapshot(view: MatchView): void {
@@ -135,11 +166,17 @@ export async function createArenaController(
       reduced = r;
       if (!destroyed) scene.setReduced(reduced);
     },
+    setStageMode(mode: StageMode | null, nextInsets?: Insets): void {
+      stageMode = mode;
+      insets = nextInsets;
+      if (!destroyed) fitHost();
+    },
     destroy(): void {
       if (destroyed) return;
       destroyed = true;
       observer?.disconnect();
       window.removeEventListener('orientationchange', onOrientation);
+      resetSafeBand();
       game.destroy(true);
       host.remove();
     },

@@ -13,6 +13,7 @@ export {
   getActionAvailability,
   getActionCategory,
   getEffectiveManaCost,
+  hesitateAction,
 } from './validation.js';
 export { resolveRound } from './resolve.js';
 export { createSeededRandom, createRecordingRandom, createScriptedRandom } from './random.js';

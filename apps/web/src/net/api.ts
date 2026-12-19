@@ -37,6 +37,7 @@ const SettingsPatchSchema = z
     effectsVolume: z.number().min(0).max(1),
     dialogueVolume: z.number().min(0).max(1),
     catSkin: z.enum(CAT_SKINS),
+    vibration: z.boolean(),
   })
   .partial();
 export type SettingsPatch = z.infer<typeof SettingsPatchSchema>;
@@ -64,6 +65,8 @@ export const ProfileSchema = z.object({
     if (ev.success) out.effectsVolume = ev.data;
     const dv = SettingsPatchSchema.shape.dialogueVolume.safeParse(raw.dialogueVolume);
     if (dv.success) out.dialogueVolume = dv.data;
+    const vb = SettingsPatchSchema.shape.vibration.safeParse(raw.vibration);
+    if (vb.success) out.vibration = vb.data;
     return out;
   }),
 });

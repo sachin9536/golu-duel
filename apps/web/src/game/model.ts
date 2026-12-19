@@ -1,4 +1,4 @@
-import type { ArenaId, CharacterId, RoundEvent, StatusId } from '@golu/combat-engine';
+import type { ArenaId, CharacterId, HazardId, RoundEvent, StatusId } from '@golu/combat-engine';
 import { DEFAULT_CAT_SKIN, isCatSkin, type CatSkin, type MatchView } from '@golu/shared';
 import type { Side } from './choreography';
 
@@ -19,6 +19,8 @@ export interface ArenaModel {
   phase: MatchView['phase'];
   arenaId: ArenaId | null;
   roundEvent: RoundEvent | null;
+  /** Hazard announced for the NEXT round (rules 2.1.0); drives the omen ambience. */
+  hazardWarning: HazardId | null;
 }
 
 /** Maps an authoritative MatchView onto the two arena sides (viewer on the left). */
@@ -33,7 +35,9 @@ export function modelFromView(view: MatchView): ArenaModel | null {
     return {
       characterId: p.characterId,
       hasShield: c !== null && c.shield > 0,
-      golden: c !== null && c.shields.some((s) => s.source === 'lallu_defence'),
+      golden:
+        c !== null &&
+        c.shields.some((s) => s.source === 'lallu_defence' || s.source === 'royal_decree'),
       billi: c?.billiCompanion ?? false,
       defeated:
         outcome !== null &&
@@ -45,7 +49,7 @@ export function modelFromView(view: MatchView): ArenaModel | null {
   const left = sideModel(me, view.yourSlot);
   const right = sideModel(opp, view.yourSlot === 1 ? 2 : 1);
   // Older fixtures / pre-2.0.0 views may lack these fields: render neutral.
-  const v2 = view as Partial<Pick<MatchView, 'arena' | 'roundEvent'>>;
+  const v2 = view as Partial<Pick<MatchView, 'arena' | 'roundEvent' | 'hazardWarning'>>;
   return left && right
     ? {
         left,
@@ -54,6 +58,7 @@ export function modelFromView(view: MatchView): ArenaModel | null {
         phase: view.phase,
         arenaId: v2.arena?.id ?? null,
         roundEvent: v2.roundEvent ?? null,
+        hazardWarning: v2.hazardWarning?.hazardId ?? null,
       }
     : null;
 }

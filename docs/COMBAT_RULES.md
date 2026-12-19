@@ -183,7 +183,7 @@ All characters use the shared spellbook, have one passive and one signature acti
 
 - Role: aggressive damage.
 - Passive: Fireball deals +2 damage.
-- Signature: Flame Burst — cost 4 mana, 20 fire damage (v2: was 22), applies Burning, 2-round cooldown.
+- Signature: Flame Burst — cost 4 mana, 19 fire damage (v2: was 22; 2.1 tuning: 19), applies Burning, 2-round cooldown.
 
 ### Frost Witch
 
@@ -195,7 +195,7 @@ All characters use the shared spellbook, have one passive and one signature acti
 
 - Role: burst damage.
 - Passive: Lightning Bolt gains an additional +2 damage against Soaked targets (in addition to the shared +5).
-- Signature: Chain Spark — cost 4 mana, 20 lightning damage; if the target is Soaked, consume Soaked and deal +5, 3-round cooldown.
+- Signature: Chain Spark — cost 4 mana, 22 lightning damage (2.1 tuning); if the target is Soaked, consume Soaked and deal +5, 3-round cooldown.
 
 ### Necromancer
 
@@ -207,7 +207,7 @@ All characters use the shared spellbook, have one passive and one signature acti
 
 - Role: protection.
 - Passive: Stone Wall grants 20 shield instead of 16.
-- Signature: Mountain Guard — cost 3 mana, grants 20 shield for 2 rounds (v2: was 24), 3-round cooldown.
+- Signature: Mountain Guard — cost 3 mana, grants 14 shield for 2 rounds (v2: was 24; 2.1 tuning: 14), 3-round cooldown.
 
 ### Shadow Mage
 
@@ -236,7 +236,7 @@ The exact phrases, triggers and values are listed in `PERSONALIZATION.md`. The v
 | ------------------------------- | ---------------------- | ----------------------------------------------------------------------------------- |
 | `pagal wagal ho kya`            | Taunt                  | Cosmetic only                                                                       |
 | `Banka Yadav Attack`            | Ultimate               | 36 damage, costs full ultimate charge                                               |
-| `Lallu Defence Manipulator`     | Defence                | 25 shield for 2 rounds; 3 mana; 3-round cooldown                                    |
+| `Lallu Defence Manipulator`     | Defence                | 20 shield for 2 rounds (2.1 tuning); 3 mana; 3-round cooldown                       |
 | `dosto ke sath hu, bahar hu`    | Dodge ability/dialogue | Uses the standard Dodge rules; 2 mana                                               |
 | `beheni pagali hai tumhari`     | Counter reaction       | Dialogue only, triggered after a successful Counterspell                            |
 | `shagun to ladki wala naam hai` | Contextual taunt       | Cosmetic only                                                                       |
@@ -493,7 +493,7 @@ Passive progress is public state (`passive`), shown in the battle HUD.
   - Her Ice attacks deal +3 damage against a target that was already Frozen at the start of resolution.
 - **Stormcaller — Charged Energy.**
   - Each Lightning attack she casts that resolves grants 1 Charge, to a maximum of 3.
-  - A Lightning attack cast while holding 3 Charge deals +6 damage. It then spends all Charge and does not
+  - A Lightning attack cast while holding 3 Charge deals +8 damage (2.1 tuning). It then spends all Charge and does not
     gain Charge that round.
 - **Necromancer — Soul Harvest.**
   - When one of her attacks deals 10 or more health damage, she gains 1 Soul, to a maximum of 3.
@@ -502,7 +502,7 @@ Passive progress is public state (`passive`), shown in the battle HUD.
 - **Earth Guardian — Unbreakable.**
   - Stone Wall grants 18 shield (v1: 20).
   - Once per match: if after the damage batch her health is between 1 and 30 inclusive, she immediately
-    gains a 6 shield that lasts until the end of the next round.
+    gains a 4 shield (2.1 tuning) that lasts until the end of the next round.
 - **Shadow Mage — Elusive Presence.**
   - Every successful Dodge (not only the first) refunds 1 mana.
   - It also makes her Elusive for the next round: her direct attacks next round deal +4 damage.
@@ -515,14 +515,14 @@ Each character gets one ultimate in addition to Banka Yadav Attack. The rules fo
 - They cannot be countered or reflected.
 - Arena, event and passive modifiers apply to them.
 
-| Character      | Action ID        | Effect                                                        |
-| -------------- | ---------------- | ------------------------------------------------------------- |
-| Pyromancer     | `inferno`        | 28 Fire damage; applies Burning                               |
-| Frost Witch    | `absolute_zero`  | 22 Ice damage; applies Frozen                                 |
-| Stormcaller    | `thunder_god`    | 30 Lightning damage; +8 against Soaked (consumes Soaked)      |
-| Necromancer    | `deaths_embrace` | 24 Shadow damage; heals the caster 12 if it resolves          |
-| Earth Guardian | `titans_bulwark` | Self: grants 26 shield (until end of next round) and heals 10 |
-| Shadow Mage    | `shadow_feint`   | 24 Shadow damage that cannot be dodged; applies Cursed        |
+| Character      | Action ID        | Effect                                                       |
+| -------------- | ---------------- | ------------------------------------------------------------ |
+| Pyromancer     | `inferno`        | 28 Fire damage; applies Burning                              |
+| Frost Witch    | `absolute_zero`  | 22 Ice damage; applies Frozen                                |
+| Stormcaller    | `thunder_god`    | 30 Lightning damage; +8 against Soaked (consumes Soaked)     |
+| Necromancer    | `deaths_embrace` | 24 Shadow damage; heals the caster 12 if it resolves         |
+| Earth Guardian | `titans_bulwark` | Self: grants 20 shield (until end of next round) and heals 6 |
+| Shadow Mage    | `shadow_feint`   | 24 Shadow damage that cannot be dodged; applies Cursed       |
 
 Banka Yadav Attack is unchanged: 36 damage, can be dodged, cannot be countered.
 
@@ -596,14 +596,14 @@ These pin down points §15.1–§15.7 left open. They add no new mechanics.
    no effect.
 6. **Shadow Feint vs Dodge.** A Dodge against Shadow Feint has no effect (`DODGE_WASTED`): no refund, no Elusive.
 7. **Stormcaller Charge.** The 3 Charge are spent when a Lightning direct attack is cast while holding 3, even if
-   the attack is later countered, dodged or reflected. The +6 applies only if it resolves. Lightning ultimates
+   the attack is later countered, dodged or reflected. The +8 applies only if it resolves. Lightning ultimates
    count as Lightning attacks.
 8. **Rising Flames.** Heat gain (Fire direct attack that resolved, ultimates included) is applied first, then Heat
    loss (an Ice direct attack that resolved against her), so a same-round gain and loss ends at 0.
 9. **Soul Harvest.** "10 or more health damage" is measured on the health actually lost after shields from that
    one attack. Reflected damage and Burning ticks do not give Souls. Souls and Heat/Charge bonuses use the value
    held at the start of resolution.
-10. **Unbreakable.** The emergency 6 shield triggers in step 7 when she lost health in that damage batch
+10. **Unbreakable.** The emergency 4 shield triggers in step 7 when she lost health in that damage batch
     (including reflected damage) and her unclamped health is 1–30; it never triggers from a Burning tick or when
     she was not damaged. It can absorb the Burning tick of the same round. It lasts through the next round
     (`expiresAfterRound = R + 1`). It is not consumed if she dies.
@@ -620,7 +620,7 @@ These pin down points §15.1–§15.7 left open. They add no new mechanics.
     the match ends.
 15. **Elusive Presence.** Every successful Dodge refunds 1 mana in step 8 and sets `elusiveRound = R + 1`. The
     +4 applies to her direct attacks in that round, ultimates included.
-16. **Titan's Bulwark** heals 10 in step 8 (subject to Cursed, same as any heal) and grants its 26 shield in step 4.
+16. **Titan's Bulwark** heals 6 in step 8 (subject to Cursed, same as any heal) and grants its 20 shield in step 4.
 17. **v1 states in `resolveRound`.** `resolveRound` and `startNextRound` call `normalizeState()` first, so a v1
     state is upgraded transparently and the returned state has `rulesVersion = '2.0.0'`.
 
@@ -637,3 +637,130 @@ They are the values in `packages/combat-engine/src/config.ts` and override anyth
 | Unbreakable emergency shield  | 12    | 6   |
 | Mountain Guard shield         | 24    | 20  |
 | Titan's Bulwark shield        | 30    | 26  |
+
+Rules 2.1.0 retuned eight more numbers after the 2.1 simulation (`docs/UPGRADE_BALANCE.md` "2.1 tuning"): Flame Burst
+19, Chain Spark 22, Charged Energy bonus +8, Mountain Guard 14, Lallu Defence 20, Titan's Bulwark 20 shield and 6 heal,
+Unbreakable emergency shield 4. These override the table above and any older number in this file.
+
+## 16. Rules version 2.1.0 — match options, spellbook draft, arena hazards, element combos, sudden death, turn timer
+
+Version 2.1.0 extends §15. Where this section conflicts with earlier sections, **this section wins** for 2.1
+matches. All numbers live in `packages/combat-engine/src/config.ts` and `arenas.ts` and are mirrored in
+`docs/UPGRADE_BALANCE.md` §16. Every mechanic is symmetric between the two players.
+
+### 16.1 Match options
+
+- The match creator chooses the options when creating a duel; both players see them. They are stored in the state
+  as `options: { mode: 'standard' | 'quick', turnSeconds: null | 30 }`.
+- `standard`: unchanged (100 maximum and starting health, 5 starting mana).
+- `quick`: maximum and starting health 60, starting mana 6, and ultimate charge gain doubled (the damage-to-charge
+  divisor drops from 2 to 1; prediction charge is unchanged). Every rule that referred to maximum health (heals,
+  clamps) uses the per-match value `state.maxHealth`.
+- `turnSeconds` is enforced by the server, not the engine (§16.6).
+
+### 16.2 Spellbook (draft)
+
+- Draft pool (14): `fireball`, `water_surge`, `ice_shard`, `lightning_bolt`, `shadow_drain`, `stone_wall`, `dodge`,
+  `counterspell`, `lallu_defence`, `billi_summon`, `khushi_steal`, `decoy_spell`, `fake_ultimate`,
+  `spell_reflection`.
+- During character select each player picks exactly 7 distinct actions from the pool. Always included and not
+  counted: the character's signature, the character's own ultimate and `banka_yadav`. A hand therefore has 10
+  actions. Validation rejects any other action with the new reason `not_in_loadout`.
+- `config.ts` exports `DEFAULT_SPELLBOOKS` (one preset per character) for a one-tap "use recommended".
+- Loadouts are private during setup. `createInitialState` writes both to the state (`players[i].loadout`, the full
+  10-action hand), where they become public.
+- `normalizeState` gives an older state `loadout` = every public action (no restriction), `options` =
+  `{ mode: 'standard', turnSeconds: null }` and `maxHealth` = 100.
+
+### 16.3 Arena hazards
+
+- Every arena except `moonlit_plains` has one hazard. It triggers at the start of every round divisible by 5
+  (5, 10, 15, …), in `startNextRound` after mana regeneration and after the round event.
+- In the round before (a round R with `(R + 1) % 5 === 0`) the state exposes `hazardWarning: { hazardId, onRound }`
+  and `startNextRound` emits `HAZARD_WARNING`, so players can prepare (a shield cast in round R lasts through
+  R + 1, §14.3). `hazardWarning` is `null` in every other round.
+- Hazard damage is absorbed by shields first and can never reduce health below 1.
+
+| Arena             | Hazard id          | Effect                                                                      |
+| ----------------- | ------------------ | --------------------------------------------------------------------------- |
+| `volcanic_crater` | `eruption`         | 8 damage to both players                                                    |
+| `frozen_tundra`   | `blizzard`         | both players Frozen for this round (cannot Dodge)                           |
+| `haunted_forest`  | `restless_spirits` | both players Cursed (2 rounds)                                              |
+| `storm_temple`    | `lightning_strike` | one player, chosen by the injected RNG (recorded), takes 10 damage          |
+| `royal_palace`    | `royal_decree`     | both players gain an 8 shield until the end of the next round (no arena +4) |
+| `sunken_shrine`   | `high_tide`        | both players Soaked                                                         |
+
+- Events: `HAZARD_WARNING { hazardId, onRound }` and `HAZARD_TRIGGERED { hazardId, round, effects }`, where
+  `effects` is one summary per affected player.
+
+### 16.4 Element combos
+
+- Combos apply to any direct attack of the element (signatures and ultimates included). The bonus is evaluated
+  against the target's statuses in the pre-damage snapshot. It is a flat modifier with source `combo`.
+  - **Overload:** a Lightning attack against a Burning target deals +4 and consumes Burning.
+  - **Shatter:** an Ice attack against a Soaked target deals +4 and consumes Soaked (Frozen is still applied).
+  - **Steam:** a Water attack against a Burning target deals +3 and removes the target's Burning (in addition to
+    Water Surge's caster cleanse).
+- The existing Lightning-vs-Soaked +5 and Fireball-vs-Frozen +25% remain; if several apply, all apply.
+- Event: `COMBO_TRIGGERED { attacker, target, combo: 'overload' | 'shatter' | 'steam', bonus }`.
+
+### 16.5 Sudden death
+
+- If after the full §2.3 resolution both players are at 0 health and the match is not already in sudden death, the
+  match does not end. Both players are set to 1 health, all shields are removed, `state.suddenDeath = true` and
+  `SUDDEN_DEATH { round }` is emitted. Play continues with the next round normally.
+- In sudden death, if both reach 0 again the player who dealt more health damage this round wins; if that is equal
+  the match is a draw. If exactly one reaches 0 the other wins as usual.
+
+### 16.6 Turn timer (server)
+
+- If `options.turnSeconds` is set, the server stores a per-round deadline (persisted, surviving restarts) when a
+  round starts.
+- At the deadline every player who has not locked is auto-locked with the internal action `hesitate`: 0 mana,
+  category `utility`, no effect, no prediction. Clients can never submit it (`validateAction` returns
+  `unknown_action`); it is not in the draft pool and never shown as a card. The server builds it with
+  `hesitateAction()`.
+- The server enforces the deadline with a periodic sweep plus a check on reconnect and snapshot. Exactly-once
+  resolution and the existing locking rules still apply.
+
+### 16.7 Version
+
+- `RULES_VERSION = '2.1.0'`. Older states normalise with no hazard warning and no sudden death.
+
+### 16.8 Clarifications
+
+1. **Hazard timing and duration.** Hazards are applied after the round event, in this order of events:
+   `ROUND_STARTED`, `ROUND_EVENT`, `EVENT_EFFECT*`, `HAZARD_TRIGGERED`, `HAZARD_WARNING`. Statuses applied by a
+   hazard have `appliedRound = R`: Frozen and Soaked last through round R only (`expiresAfterRound = R`), Cursed
+   through R + 1. Their `sourcePlayer` is the affected player. Hazard statuses replace an existing status of the
+   same id, keeping the later expiry. Royal Decree's shield expires after round R + 1, is subject to the 30
+   shield cap and ignores the arena shield bonus.
+2. **Hazard stats.** Hazard damage adds to `damageReceived` and `shieldAbsorbed` of the victim but not to anyone's
+   `damageDealt`, and gives no ultimate charge. The Lightning Strike target costs one RNG draw `nextInt(2)` drawn
+   after any round-event draws. Hazards in a non-resolving flow never end a match (health floor 1).
+3. **Warning round.** The warning is emitted in every round R with `(R + 1) % 5 === 0`, including when the arena
+   has a hazard only; it is not emitted for `moonlit_plains`. `hazardWarning.onRound` is always R + 1.
+4. **Combos and damage floor.** Combo bonuses are added to the flat modifier total (so a negative arena modifier
+   can offset them) before the 0 floor. `COMBO_TRIGGERED` is emitted immediately before the matching
+   `DAMAGE_DEALT`, whenever the attack resolves, even if shields absorb all of it. A cancelled or dodged attack
+   triggers no combo. The consumed or removed status emits `STATUS_REMOVED` with reason `consumed`.
+5. **Burning removed by a combo.** Because the status is gone, it does not tick at the end of that round.
+6. **Sudden death trigger.** Statuses (including Burning), cooldowns, mana and charge are untouched by the sudden
+   death reset; only health and shields change. The reset happens at the end of step 12, no `MATCH_ENDED` is
+   emitted, and the phase stays `planning` in the same round (the caller continues with `startNextRound`).
+7. **Sudden death tie-break.** "Health damage dealt this round" is the same capped health damage used by
+   `stats.damageDealt` (direct hits, reflected damage and Burning ticks attributed to their source). Because
+   players start sudden death at 1 health, the comparison is usually equal and a draw results.
+8. **Loadout validation order.** `not_your_signature` is checked before `not_in_loadout`, which is checked before
+   cooldowns, charge and mana. `getActionAvailability` still returns an entry for every public action, with
+   `reason: 'not_in_loadout'` for actions outside the hand.
+9. **`hesitate` internals.** `hesitate` is a `RoundActionId` but not an `ActionId`: it is not in `ACTION_IDS`,
+   `ACTIONS` or any availability list. `resolveRound` (server-only) accepts it with no prediction; it is counted
+   in no statistics and appears only in `ACTION_REVEALED`. It counts as category `utility` for prediction and
+   Fake Ultimate purposes.
+10. **Loadout validation.** `isValidLoadout(characterId, picks)` requires exactly 7 distinct draft-pool actions and
+    a known character. `createInitialState` throws `CombatRuleError('invalid_state')` for an invalid loadout or
+    invalid options (`mode` not `standard`/`quick`, or `turnSeconds` not `null`/`30`).
+11. **Quick mode.** Starting and maximum health are 60, so Unbreakable's 30-health threshold is unchanged. Heals
+    clamp at 60. Quick mode doubles only damage-based charge (the divisor becomes 1); the Magical Eclipse
+    multiplier still stacks on top.

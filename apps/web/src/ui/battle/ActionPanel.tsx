@@ -1,21 +1,15 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import {
-  ACTION_CATEGORIES,
-  PREDICTION,
-  type ActionCategory,
-  type ActionGroup,
-  type ActionId,
-} from '@golu/combat-engine';
-import { CATEGORY_DISPLAY, type MatchView } from '@golu/shared';
+import { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
+import type { ActionCategory, ActionId } from '@golu/combat-engine';
+import type { MatchView } from '@golu/shared';
 import { useApp, useClient } from '../../app/context';
 import { myPlayer } from '../../state/reducer';
 import { playCue } from './cues';
 import { cssVars } from './cssVars';
 import { Sigil } from './Sigil';
-import { buildActionGroups, GROUP_TABS, type ActionEntry } from './actions';
-
-/** Compact chip labels for short landscape phones (the full name stays in aria-label/name). */
-const GUESS_SHORT = { attack: 'Atk', defence: 'Def', utility: 'Util', ultimate: 'Ult' } as const;
+import { GuessModal } from './GuessModal';
+import { guessEligibility } from './guess';
+import { buildActionGroups, type ActionEntry } from './actions';
 
 function isTypingTarget(t: EventTarget | null): boolean {
   return (
@@ -54,13 +48,10 @@ function Card({
   onTap: (entry: ActionEntry) => void;
 }) {
   const short = !entry.available && have < entry.costValue;
-  const progress =
-    entry.costValue > 0 ? Math.min(100, Math.round((have / entry.costValue) * 100)) : 0;
-  const showPhrase = entry.phrase !== null && entry.phrase !== entry.name;
   return (
     <button
       type="button"
-      className={`spell spell--${entry.element} spell--${entry.group}${selected ? ' is-selected' : ''}${locked ? ' is-locked' : ''}${enabled ? '' : ' is-disabled'}${entry.available ? '' : ' is-unavailable'}`}
+      className={`bm-card spell--${entry.element}${selected ? ' is-selected' : ''}${locked ? ' is-locked' : ''}${enabled ? '' : ' is-disabled'}${entry.available ? '' : ' is-unavailable'}`}
       style={cssVars({ '--card': entry.color, '--sweep': `${sweepDegrees(entry)}deg` })}
       data-testid={`action-${entry.actionId}`}
       data-available={entry.available}
@@ -74,61 +65,60 @@ function Card({
       }}
     >
       {entry.isBluff && (
-        <span className="spell__ribbon" data-testid={`bluff-${entry.actionId}`}>
+        <span className="bm-card__ribbon" data-testid={`bluff-${entry.actionId}`}>
           BLUFF
         </span>
       )}
-      <span className="spell__frame">
-        <span className="spell__art">
-          <Sigil element={entry.element} actionId={entry.actionId} color={entry.color} />
-          <span className="spell__glyph" aria-hidden="true">
-            {entry.glyph}
-          </span>
+      <span className="bm-card__art">
+        <Sigil element={entry.element} actionId={entry.actionId} color={entry.color} />
+        <span className="bm-card__glyph" aria-hidden="true">
+          {entry.glyph}
         </span>
-        <span className="spell__name">{entry.name}</span>
-        {showPhrase && <span className="spell__phrase">“{entry.phrase}”</span>}
-        {entry.keepsCharge && (
-          <span className="spell__note" data-testid={`keeps-charge-${entry.actionId}`}>
-            needs 100, does not spend it
-          </span>
-        )}
       </span>
+      <span className="bm-card__name">{entry.name}</span>
+      <span className="sr-only">
+        {entry.phrase !== null && entry.phrase !== entry.name ? `“${entry.phrase}”` : ''}
+      </span>
+      {entry.keepsCharge && (
+        <span className="sr-only" data-testid={`keeps-charge-${entry.actionId}`}>
+          needs 100, does not spend it
+        </span>
+      )}
       <span
-        className={`spell__gem${entry.isUltimateCost ? ' spell__gem--ult' : ''}${short ? ' has-ring' : ''}`}
-        style={cssVars({ '--p': `${progress}%` })}
+        className={`bm-card__gem${entry.isUltimateCost ? ' is-ult' : ''}${short ? ' is-short' : ''}`}
       >
         <b>{entry.costValue}</b>
         <span className="sr-only">{entry.isUltimateCost ? ' charge' : ' mana'}</span>
       </span>
       {shortcut <= 9 && (
-        <kbd className="spell__key" aria-hidden="true">
+        <kbd className="bm-card__key" aria-hidden="true">
           {shortcut}
         </kbd>
       )}
       {entry.cooldownLeft !== null && (
-        <span className="spell__cd" aria-hidden="true">
+        <span className="bm-card__cd" aria-hidden="true">
           <b>{entry.cooldownLeft}</b>
         </span>
       )}
       {!entry.available && (
-        <span className="spell__lock" aria-hidden="true">
+        <span className="bm-card__lock" aria-hidden="true">
           <svg viewBox="0 0 24 24">
             <path d="M7 11V8a5 5 0 0 1 10 0v3h1.5a1 1 0 0 1 1 1v8a1 1 0 0 1-1 1h-13a1 1 0 0 1-1-1v-8a1 1 0 0 1 1-1zm2.2 0h5.6V8a2.8 2.8 0 0 0-5.6 0z" />
           </svg>
           {short && (
-            <b className="spell__chip">
+            <b className="bm-card__chip">
               {have}/{entry.costValue}
             </b>
           )}
         </span>
       )}
       {entry.disabledReason !== null && (
-        <span className="spell__reason" data-testid={`reason-${entry.actionId}`}>
+        <span className="sr-only" data-testid={`reason-${entry.actionId}`}>
           {entry.disabledReason}
         </span>
       )}
       {locked && (
-        <span className="spell__stamp" aria-hidden="true">
+        <span className="bm-card__stamp" aria-hidden="true">
           LOCKED
         </span>
       )}
@@ -136,16 +126,21 @@ function Card({
   );
 }
 
+/**
+ * The card drawer: one row of cards (your spellbook, signature, ultimate and Banka Yadav), a
+ * description that opens when a card is raised, and the Lock In button with its cost. Pressing
+ * Lock In opens the guess window when a guess is possible; the action is only sent after that
+ * choice (or at once, with a toast, when no guess can be offered).
+ */
 export function ActionPanel({
   view,
-  onLocked,
-  tools,
+  collapsed = false,
 }: {
   view: MatchView;
-  onLocked?: (entry: ActionEntry) => void;
-  tools?: ReactNode;
+  /** Slid away (locked or watching): kept mounted but inert. */
+  collapsed?: boolean;
 }) {
-  const { audio, reducedMotion, dispatch } = useApp();
+  const { audio, dispatch } = useApp();
   const client = useClient();
   const groups = useMemo(() => buildActionGroups(view), [view]);
   // Selection and error belong to one (match, round, lock) context; a new context clears them.
@@ -153,19 +148,12 @@ export function ActionPanel({
   const [selection, setSelection] = useState<{ key: string; action: ActionId } | null>(null);
   const [peek, setPeek] = useState<{ key: string; action: ActionId } | null>(null);
   const [failure, setFailure] = useState<{ key: string; message: string } | null>(null);
-  const [guessState, setGuessState] = useState<{ key: string; category: ActionCategory } | null>(
-    null,
-  );
+  const [guessing, setGuessing] = useState<{ key: string; action: ActionId } | null>(null);
   const [busy, setBusy] = useState(false);
-  const [expanded, setExpanded] = useState(false);
-  const [tab, setTab] = useState<ActionGroup | null>(null);
-  const trayRef = useRef<HTMLDivElement>(null);
-  const sections = useRef(new Map<ActionGroup, HTMLElement>());
+  const [rootEl, setRootEl] = useState<HTMLDivElement | null>(null);
   const selected = selection?.key === contextKey ? selection.action : null;
   const peeked = peek?.key === contextKey ? peek.action : null;
   const error = failure?.key === contextKey ? failure.message : null;
-  const roundKey = `${view.matchId}:${view.round}`;
-  const guess = guessState?.key === roundKey ? guessState.category : null;
 
   const me = myPlayer(view);
   const locked = view.yourLockedAction;
@@ -175,12 +163,15 @@ export function ActionPanel({
   const flat = useMemo(() => groups.flatMap((g) => g.entries), [groups]);
   const selectedEntry = flat.find((e) => e.actionId === selected) ?? null;
   const selectionValid = selectedEntry?.available === true;
+  const guessEntry =
+    guessing?.key === contextKey
+      ? (flat.find((e) => e.actionId === guessing.action) ?? null)
+      : null;
   const focusEntry =
     selectedEntry ??
     flat.find((e) => e.actionId === peeked) ??
     flat.find((e) => e.actionId === locked) ??
     null;
-  const activeTab = tab !== null && groups.some((g) => g.group === tab) ? tab : groups[0]?.group;
 
   const select = (entry: ActionEntry): void => {
     audio.unlock();
@@ -196,28 +187,15 @@ export function ActionPanel({
     setFailure(null);
   };
 
-  // Prediction rules: ready from `predictionReadyOnRound`, +1 mana on top of the card's cost.
-  const readyOn = me?.combat?.predictionReadyOnRound ?? 1;
-  const mana = me?.combat?.mana ?? 0;
-  const baseMana = selectedEntry?.manaCost ?? 0;
-  let predictionReason: string | null = null;
-  if (readyOn > view.round) predictionReason = `Guessing is locked until round ${readyOn}`;
-  else if (mana < baseMana + PREDICTION.surcharge)
-    predictionReason = `Needs ${baseMana + PREDICTION.surcharge} mana for a guess (you have ${mana})`;
-  const predictionOk = predictionReason === null;
-  const prediction = predictionOk ? guess : null;
-  const totalMana = baseMana + (prediction !== null ? PREDICTION.surcharge : 0);
-
-  const lockIn = async (): Promise<void> => {
-    if (!canChoose || !selectedEntry || !selectionValid) return;
-    audio.unlock();
+  /** The only place an action is sent. */
+  const submit = async (entry: ActionEntry, prediction: ActionCategory | null): Promise<void> => {
     setBusy(true);
     setFailure(null);
-    const res = await client.submitAction(view, selectedEntry.actionId, prediction);
+    const res = await client.submitAction(view, entry.actionId, prediction);
     setBusy(false);
+    setGuessing(null);
     if (res.ok) {
       playCue(audio, 'card_lock');
-      onLocked?.(selectedEntry);
     } else {
       setFailure({
         key: contextKey,
@@ -229,56 +207,39 @@ export function ActionPanel({
     }
   };
 
-  const horizontal = (tray: HTMLElement): boolean => {
-    const dir = getComputedStyle(tray).flexDirection;
-    return !dir.startsWith('column');
-  };
-
-  const onTrayScroll = (): void => {
-    const tray = trayRef.current;
-    if (!tray) return;
-    const tr = tray.getBoundingClientRect();
-    const h = horizontal(tray);
-    const atEnd = h
-      ? tray.scrollLeft + tray.clientWidth >= tray.scrollWidth - 2
-      : tray.scrollTop + tray.clientHeight >= tray.scrollHeight - 2;
-    let current = groups[0]?.group ?? null;
-    for (const g of groups) {
-      const el = sections.current.get(g.group);
-      if (!el) continue;
-      const r = el.getBoundingClientRect();
-      if ((h ? r.left - tr.left : r.top - tr.top) <= 28) current = g.group;
-    }
-    const last = groups[groups.length - 1]?.group ?? null;
-    const scrollable = h
-      ? tray.scrollWidth > tray.clientWidth
-      : tray.scrollHeight > tray.clientHeight;
-    setTab(atEnd && scrollable && tray.scrollLeft + tray.scrollTop > 0 ? last : current);
-  };
-
-  const gotoGroup = (group: ActionGroup): void => {
-    playCue(audio, 'ui_click');
+  const lockIn = (): void => {
+    if (!canChoose || !selectedEntry || !selectionValid || guessEntry !== null) return;
     audio.unlock();
-    setTab(group);
-    const tray = trayRef.current;
-    const el = sections.current.get(group);
-    if (!tray || !el || typeof tray.scrollTo !== 'function') return;
-    const tr = tray.getBoundingClientRect();
-    const r = el.getBoundingClientRect();
-    const behavior = reducedMotion ? 'auto' : 'smooth';
-    if (horizontal(tray))
-      tray.scrollTo({ left: tray.scrollLeft + r.left - tr.left - 10, behavior });
-    else tray.scrollTo({ top: tray.scrollTop + r.top - tr.top - 6, behavior });
+    const eligibility = guessEligibility(view, selectedEntry.manaCost);
+    if (eligibility.offer) {
+      playCue(audio, 'ui_click');
+      setGuessing({ key: contextKey, action: selectedEntry.actionId });
+      return;
+    }
+    // A brief toast through the banner queue (never overlapping other banners or the HUD).
+    dispatch({
+      type: 'banner/push',
+      banner: {
+        key: `g:${view.matchId}:${view.round}`,
+        kind: 'info',
+        glyph: '🎯',
+        text: eligibility.toast,
+        color: '#cdbdf2',
+        ms: 1900,
+      },
+    });
+    void submit(selectedEntry, null);
   };
 
   // Optional keyboard enhancement: 1-9 selects, Enter locks in. Touch and mouse never need it.
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
+      if (collapsed || guessEntry !== null) return;
       if (isTypingTarget(e.target) || e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === 'Enter') {
         if (canChoose && selected && selectionValid) {
           e.preventDefault();
-          void lockIn();
+          lockIn();
         }
         return;
       }
@@ -303,189 +264,88 @@ export function ActionPanel({
       : selectedEntry
         ? 'LOCK IN!'
         : 'PICK A CARD';
-  const lockedName = locked ? (flat.find((e) => e.actionId === locked)?.name ?? null) : null;
-  const lockedGuess = view.yourLockedPrediction;
   const costText =
     selectedEntry === null
       ? ''
       : selectedEntry.isUltimateCost
-        ? ` · ${selectedEntry.costValue} charge${selectedEntry.keepsCharge ? ` + ${totalMana} mana` : ''}`
-        : ` · ${totalMana} mana`;
+        ? ` · ${selectedEntry.costValue} charge${selectedEntry.keepsCharge ? ` + ${selectedEntry.manaCost} mana` : ''}`
+        : ` · ${selectedEntry.manaCost} mana`;
   const lockSub = locked
-    ? lockedName !== null && lockedGuess !== null
-      ? `${lockedName} · guess ${CATEGORY_DISPLAY[lockedGuess].name}`
-      : lockedName
+    ? (flat.find((e) => e.actionId === locked)?.name ?? null)
     : selectedEntry
       ? `${selectedEntry.name}${costText}`
       : null;
+  const guessTotal = guessEntry ? guessEntry.manaCost + 1 : 0;
 
   return (
-    <div className="bt-dock" data-testid="action-panel">
-      {tools !== undefined && <div className="bt-dock__tools">{tools}</div>}
+    <div
+      className={`bm-drawer${collapsed ? ' is-collapsed' : ''}`}
+      data-testid="action-panel"
+      ref={setRootEl}
+      inert={collapsed}
+    >
       <div
-        className={`bt-dock__desc${focusEntry ? ' has-card' : ''}${expanded ? ' is-expanded' : ''}`}
+        className={`bm-drawer__desc${focusEntry ? ' has-card' : ''}`}
         style={cssVars({ '--card': focusEntry?.color ?? '#8f5bff' })}
         aria-live="polite"
-        onClick={() => {
-          setExpanded((x) => !x);
-        }}
       >
         {focusEntry ? (
           <>
-            <div className="bt-dock__desc-head">
-              <strong className="bt-dock__desc-name">{focusEntry.name}</strong>
-              <span className="bt-dock__desc-cost">{focusEntry.costLabel}</span>
+            <div className="bm-drawer__desc-head">
+              <strong className="bm-drawer__desc-name">{focusEntry.name}</strong>
+              <span className="bm-drawer__desc-cost">{focusEntry.costLabel}</span>
             </div>
-            <p className="bt-dock__desc-text">{focusEntry.description}</p>
+            {focusEntry.phrase !== null && focusEntry.phrase !== focusEntry.name && (
+              <p className="bm-drawer__desc-phrase">“{focusEntry.phrase}”</p>
+            )}
+            <p className="bm-drawer__desc-text">{focusEntry.description}</p>
             {focusEntry.disabledReason !== null && (
-              <p className="bt-dock__reason">{focusEntry.disabledReason}</p>
+              <p className="bm-drawer__reason">{focusEntry.disabledReason}</p>
             )}
           </>
         ) : (
-          <p className="bt-dock__hint">
-            {finished
-              ? 'Match over. See how it ended!'
-              : locked
-                ? 'Waiting for your opponent…'
-                : 'Tap a card to see what it does'}
+          <p className="bm-drawer__hint">
+            {finished ? 'Match over. See how it ended!' : 'Tap a card to see what it does'}
           </p>
         )}
       </div>
 
-      <div className="bt-dock__tabs" role="group" aria-label="Card categories">
-        {groups.map((g) => (
-          <button
+      <div className="bm-row" role="group" aria-label="Your cards">
+        {groups.map((g, gi) => (
+          <div
             key={g.group}
-            type="button"
-            className={`bt-dock__tab${activeTab === g.group ? ' is-active' : ''}`}
-            aria-pressed={activeTab === g.group}
-            onClick={() => {
-              gotoGroup(g.group);
-            }}
-          >
-            {GROUP_TABS[g.group]}
-          </button>
-        ))}
-      </div>
-
-      <div className="bt-dock__tray" ref={trayRef} onScroll={onTrayScroll}>
-        {groups.map((g) => (
-          <section
-            key={g.group}
-            className={`bt-dock__group bt-dock__group--${g.group}`}
+            className={`bm-row__group bm-row__group--${g.group}${gi > 0 ? ' has-divider' : ''}`}
+            role="group"
             aria-label={g.title}
-            ref={(el) => {
-              if (el) sections.current.set(g.group, el);
-              else sections.current.delete(g.group);
-            }}
           >
-            <h3 className="bt-dock__group-title">{g.title}</h3>
-            <div className="bt-dock__cards">
-              {g.entries.map((entry) => (
-                <Card
-                  key={entry.actionId}
-                  entry={entry}
-                  shortcut={flat.indexOf(entry) + 1}
-                  selected={selected === entry.actionId}
-                  locked={locked === entry.actionId}
-                  enabled={canChoose && entry.available}
-                  have={
-                    entry.isUltimateCost ? (me.combat?.ultimateCharge ?? 0) : (me.combat?.mana ?? 0)
-                  }
-                  onTap={select}
-                />
-              ))}
-            </div>
-          </section>
+            {g.entries.map((entry) => (
+              <Card
+                key={entry.actionId}
+                entry={entry}
+                shortcut={flat.indexOf(entry) + 1}
+                selected={selected === entry.actionId}
+                locked={locked === entry.actionId}
+                enabled={canChoose && entry.available}
+                have={
+                  entry.isUltimateCost ? (me.combat?.ultimateCharge ?? 0) : (me.combat?.mana ?? 0)
+                }
+                onTap={select}
+              />
+            ))}
+          </div>
         ))}
       </div>
 
-      {!finished && (
-        <div
-          className="bt-guess"
-          data-testid="prediction-picker"
-          data-ready={predictionOk}
-          role="group"
-          aria-label="Optional guess of the opponent's move"
-        >
-          {locked !== null ? (
-            <p className="bt-guess__line" data-testid="prediction-status">
-              {lockedGuess !== null
-                ? `Your guess: ${CATEGORY_DISPLAY[lockedGuess].name} (hidden until the round resolves)`
-                : 'No guess this round'}
-            </p>
-          ) : (
-            <>
-              <p className="bt-guess__line" data-testid="prediction-status">
-                <b>Guess their move?</b>{' '}
-                {readyOn > view.round
-                  ? `Locked until round ${readyOn}`
-                  : `+${PREDICTION.surcharge} mana. Right: +${PREDICTION.manaReward} mana, +${PREDICTION.chargeReward} charge. Wrong: no guess next round.`}
-              </p>
-              <div className="bt-guess__chips">
-                {ACTION_CATEGORIES.map((c) => (
-                  <button
-                    key={c}
-                    type="button"
-                    className={`bt-guess__chip${prediction === c ? ' is-on' : ''}`}
-                    data-testid={`prediction-${c}`}
-                    aria-pressed={prediction === c}
-                    aria-label={`Guess ${CATEGORY_DISPLAY[c].name}`}
-                    aria-disabled={!predictionOk || !canChoose}
-                    style={cssVars({ '--card': CATEGORY_DISPLAY[c].color })}
-                    onClick={() => {
-                      if (!predictionOk || !canChoose) return;
-                      audio.unlock();
-                      playCue(audio, 'ui_click');
-                      setGuessState({ key: roundKey, category: c });
-                    }}
-                  >
-                    <span className="bt-guess__glyph" aria-hidden="true">
-                      {CATEGORY_DISPLAY[c].glyph}
-                    </span>{' '}
-                    <span className="bt-guess__name">{CATEGORY_DISPLAY[c].name}</span>
-                    <span className="bt-guess__short" aria-hidden="true">
-                      {GUESS_SHORT[c]}
-                    </span>
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  className={`bt-guess__chip${prediction === null ? ' is-on' : ''}`}
-                  data-testid="prediction-none"
-                  aria-label="No guess"
-                  aria-pressed={prediction === null}
-                  onClick={() => {
-                    playCue(audio, 'ui_click');
-                    setGuessState(null);
-                  }}
-                >
-                  <span className="bt-guess__name">No guess</span>
-                  <span className="bt-guess__short" aria-hidden="true">
-                    None
-                  </span>
-                </button>
-              </div>
-              {predictionReason !== null && (
-                <p className="bt-guess__reason" data-testid="prediction-reason">
-                  {predictionReason}
-                </p>
-              )}
-            </>
-          )}
-        </div>
-      )}
-
-      <div className="bt-dock__lockbar">
+      <div className="bm-drawer__lockbar">
         {error !== null && (
-          <p className="bt-dock__error" role="alert" data-testid="action-error">
+          <p className="bm-drawer__error" role="alert" data-testid="action-error">
             {error}
           </p>
         )}
         {finished ? (
           <button
             type="button"
-            className="bt-lockin is-ready"
+            className="bt-lockin is-ready bm-lockin"
             data-testid="see-results"
             onClick={() => {
               playCue(audio, 'ui_click');
@@ -497,18 +357,32 @@ export function ActionPanel({
         ) : (
           <button
             type="button"
-            className={`bt-lockin${locked ? ' is-done' : ''}${selectionValid && canChoose ? ' is-ready' : ''}${!locked && !selectedEntry ? ' is-idle' : ''}`}
+            className={`bt-lockin bm-lockin${locked ? ' is-done' : ''}${selectionValid && canChoose ? ' is-ready' : ''}${!locked && !selectedEntry ? ' is-idle' : ''}`}
             data-testid="lock-in"
             aria-disabled={!canChoose || !selectionValid}
-            onClick={() => {
-              void lockIn();
-            }}
+            onClick={lockIn}
           >
             <span className="bt-lockin__main">{lockName}</span>
             {lockSub !== null && <span className="bt-lockin__sub">{lockSub}</span>}
           </button>
         )}
       </div>
+
+      {guessEntry !== null &&
+        createPortal(
+          <GuessModal
+            actionName={guessEntry.name}
+            cost={guessTotal}
+            busy={busy}
+            onPick={(category) => {
+              void submit(guessEntry, category);
+            }}
+            onBack={() => {
+              setGuessing(null);
+            }}
+          />,
+          rootEl?.closest('.bm') ?? document.body,
+        )}
     </div>
   );
 }

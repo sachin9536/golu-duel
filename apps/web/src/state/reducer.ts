@@ -16,6 +16,8 @@ import type {
 } from '@golu/shared';
 import type { AuthUser, Profile } from '../net/api';
 import { DEFAULT_SETTINGS, type UiSettings } from './settings';
+import { battlePhaseOf, type BattlePhase } from './battlePhase';
+import { bannersFromEvents, MAX_BANNERS, type Banner } from './banners';
 
 export type ConnectionStatus = 'connecting' | 'connected' | 'reconnecting' | 'offline';
 export type AuthStatus = 'loading' | 'anonymous' | 'authenticated';
@@ -68,6 +70,9 @@ export interface AppState {
   animating: boolean;
   bubbles: Bubble[];
   bubbleSeq: number;
+  /** Banner queue (head is on screen). */
+  banners: Banner[];
+  bannerSeq: number;
   notice: Notice | null;
   noticeSeq: number;
 }
@@ -91,6 +96,8 @@ export function createInitialState(settings: UiSettings = DEFAULT_SETTINGS): App
     animating: false,
     bubbles: [],
     bubbleSeq: 0,
+    banners: [],
+    bannerSeq: 0,
     notice: null,
     noticeSeq: 0,
   };
@@ -119,6 +126,8 @@ export type AppAction =
   | { type: 'match/recovered'; view: MatchView; summary: MatchSummary }
   | { type: 'animation/done' }
   | { type: 'bubble/expire'; id: number }
+  | { type: 'banner/push'; banner: Omit<Banner, 'id'> }
+  | { type: 'banner/shift'; id: number }
   | { type: 'notice/set'; kind: Notice['kind']; text: string }
   | { type: 'notice/clear' };
 
@@ -146,6 +155,17 @@ function addBubble(
   const id = state.bubbleSeq + 1;
   const bubbles = [...state.bubbles, { ...b, id }].slice(-MAX_BUBBLES);
   return { bubbles, bubbleSeq: id };
+}
+
+function pushBanners(state: AppState, items: readonly Omit<Banner, 'id'>[]): AppState {
+  let banners = state.banners;
+  let seq = state.bannerSeq;
+  for (const b of items) {
+    if (banners.some((x) => x.key === b.key)) continue;
+    seq += 1;
+    banners = [...banners, { ...b, id: seq }].slice(-MAX_BANNERS);
+  }
+  return banners === state.banners ? state : { ...state, banners, bannerSeq: seq };
 }
 
 function dialogueBubble(matchId: string, round: number, line: DialogueLine): Omit<Bubble, 'id'> {
@@ -178,6 +198,7 @@ function applyMatch(state: AppState, view: MatchView): AppState {
     log,
     result: state.result?.matchId === view.matchId ? state.result : null,
     bubbles: same ? state.bubbles : [],
+    banners: same ? state.banners : [],
     latestResolution: same ? state.latestResolution : null,
     animating: same ? state.animating : false,
   };
@@ -236,7 +257,7 @@ export function appReducer(state: AppState, action: AppAction): AppState {
       if (match) {
         if (!isStale(state.match, match)) next = applyMatch(next, match);
       } else if (state.match && state.match.status !== 'completed') {
-        next = { ...next, match: null, log: [], bubbles: [] };
+        next = { ...next, match: null, log: [], bubbles: [], banners: [] };
       }
       return next;
     }
@@ -300,6 +321,10 @@ export function appReducer(state: AppState, action: AppAction): AppState {
           ...addBubble(acc, dialogueBubble(action.matchId, action.resolution.round, line)),
         };
       }
+      acc = pushBanners(
+        acc,
+        bannersFromEvents(action.matchId, action.resolution.round, action.resolution.events),
+      );
       return {
         ...acc,
         latestResolution: {
@@ -364,6 +389,10 @@ export function appReducer(state: AppState, action: AppAction): AppState {
       return state.animating ? { ...state, animating: false } : state;
     case 'bubble/expire':
       return { ...state, bubbles: state.bubbles.filter((b) => b.id !== action.id) };
+    case 'banner/push':
+      return pushBanners(state, [action.banner]);
+    case 'banner/shift':
+      return { ...state, banners: state.banners.filter((b) => b.id !== action.id) };
     case 'notice/set': {
       const id = state.noticeSeq + 1;
       return { ...state, noticeSeq: id, notice: { id, kind: action.kind, text: action.text } };
@@ -399,4 +428,9 @@ export function myPlayer(match: MatchView) {
 
 export function otherPlayer(match: MatchView) {
   return match.players[match.yourSlot === 1 ? 1 : 0] ?? null;
+}
+
+/** Mobile battle phase (choose / locked / watch) for the current match; `choose` without a match. */
+export function battlePhase(state: AppState): BattlePhase {
+  return state.match ? battlePhaseOf(state.match, state.animating) : 'choose';
 }

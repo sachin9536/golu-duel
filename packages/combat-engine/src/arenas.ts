@@ -115,3 +115,45 @@ export function drawRoundEvent(round: number, random: RandomSource): RoundEvent 
   if (element === undefined) throw new RangeError('random source returned out-of-range index');
   return { id, element };
 }
+
+/** Arena hazards (COMBAT_RULES §16.3). */
+export const HAZARD_IDS = [
+  'eruption',
+  'blizzard',
+  'restless_spirits',
+  'lightning_strike',
+  'royal_decree',
+  'high_tide',
+] as const;
+export type HazardId = (typeof HAZARD_IDS)[number];
+
+export const HAZARD_CONFIG = {
+  /** Hazards trigger at the start of every round divisible by this number. */
+  everyNRounds: 5,
+  eruptionDamage: 8,
+  lightningStrikeDamage: 10,
+  royalDecreeShield: 8,
+  /** Shield lasts through R + this (until the end of the next round). */
+  royalDecreeShieldDurationRounds: 1,
+  /** Frozen / Soaked from hazards last through the trigger round only. */
+  blizzardDurationRounds: 0,
+  highTideDurationRounds: 0,
+  /** Cursed lasts the trigger round and the next one. */
+  restlessSpiritsDurationRounds: 1,
+  /** Health can never be reduced below this by a hazard. */
+  healthFloor: 1,
+} as const;
+
+/** One hazard per arena (moonlit_plains has none). */
+export const HAZARDS: Readonly<Partial<Record<ArenaId, HazardId>>> = {
+  volcanic_crater: 'eruption',
+  frozen_tundra: 'blizzard',
+  haunted_forest: 'restless_spirits',
+  storm_temple: 'lightning_strike',
+  royal_palace: 'royal_decree',
+  sunken_shrine: 'high_tide',
+};
+
+export function isHazardRound(round: number): boolean {
+  return round > 0 && round % HAZARD_CONFIG.everyNRounds === 0;
+}

@@ -5,13 +5,16 @@
 import {
   ACTIONS,
   type ActionId,
+  type ComboId,
   type CombatEvent,
+  type HazardId,
   type PassiveId,
   type RoundEventId,
   type StatusId,
 } from '@golu/combat-engine';
 import type { RoundResolutionView, Slot } from '@golu/shared';
 import type { SfxId } from '../audio/sfx';
+import { comboVisual, hazardHits, hazardVisual, type HazardHit } from './hazardSpec';
 
 export type Side = 'left' | 'right';
 export type VisualElement =
@@ -62,7 +65,12 @@ export type VisualStep =
       event: RoundEventId;
       resource: 'mana' | 'heal';
       amount: number;
-    };
+    }
+  | { kind: 'hazard_warning'; hazardId: HazardId; onRound: number }
+  | { kind: 'hazard_trigger'; hazardId: HazardId; round: number; hits: HazardHit[] }
+  | { kind: 'combo'; side: Side; target: Side; combo: ComboId; bonus: number }
+  | { kind: 'sudden_death'; round: number }
+  | { kind: 'hesitate'; side: Side };
 
 export const CHARACTER_ULTIMATES = [
   'inferno',
@@ -132,7 +140,7 @@ export function revealFor(
   let left: ActionId | null = null;
   let right: ActionId | null = null;
   for (const e of events) {
-    if (e.type !== 'ACTION_REVEALED') continue;
+    if (e.type !== 'ACTION_REVEALED' || e.actionId === 'hesitate') continue;
     if (sideOf(e.player, viewerSlot) === 'left') left = e.actionId;
     else right = e.actionId;
   }
@@ -152,7 +160,9 @@ export function stepsForEvents(
   for (const e of events) {
     switch (e.type) {
       case 'ACTION_REVEALED':
-        if (e.actionId === 'banka_yadav')
+        if (e.actionId === 'hesitate')
+          push({ kind: 'hesitate', side: s(e.player) }, 'hesitate_fizzle');
+        else if (e.actionId === 'banka_yadav')
           push({ kind: 'banka_charge', side: s(e.player) }, 'banka');
         else if (isCharacterUltimate(e.actionId))
           push(
@@ -180,7 +190,7 @@ export function stepsForEvents(
           {
             kind: 'shield',
             side: s(e.player),
-            golden: e.source === 'lallu_defence',
+            golden: e.source === 'lallu_defence' || e.source === 'royal_decree',
             earth: EARTH_SHIELDS.has(e.source),
             amount: e.amount,
           },
@@ -329,6 +339,38 @@ export function stepsForEvents(
             amount: e.amount,
           });
         break;
+      case 'COMBO_TRIGGERED':
+        push(
+          {
+            kind: 'combo',
+            side: s(e.attacker),
+            target: s(e.target),
+            combo: e.combo,
+            bonus: e.bonus,
+          },
+          comboVisual(e.combo, e.bonus).sfx,
+        );
+        break;
+      case 'HAZARD_WARNING':
+        push(
+          { kind: 'hazard_warning', hazardId: e.hazardId, onRound: e.onRound },
+          hazardVisual(e.hazardId).warnSfx,
+        );
+        break;
+      case 'HAZARD_TRIGGERED':
+        push(
+          {
+            kind: 'hazard_trigger',
+            hazardId: e.hazardId,
+            round: e.round,
+            hits: hazardHits(e.hazardId, e.effects, s),
+          },
+          hazardVisual(e.hazardId).triggerSfx,
+        );
+        break;
+      case 'SUDDEN_DEATH':
+        push({ kind: 'sudden_death', round: e.round }, 'sudden_death');
+        break;
       case 'MATCH_ENDED':
         if (e.outcome.kind === 'win') {
           push({ kind: 'ko', side: s(e.outcome.winner === 0 ? 1 : 0), draw: false }, 'banner');
@@ -370,6 +412,11 @@ export const STEP_DURATION_MS: Readonly<Record<VisualStep['kind'], number>> = {
   reflect: 800,
   passive: 520,
   event_effect: 640,
+  hazard_warning: 1000,
+  hazard_trigger: 1500,
+  combo: 650,
+  sudden_death: 2400,
+  hesitate: 600,
 };
 
 /** Steps of these kinds that sit next to each other happen at the same time. */
@@ -381,6 +428,7 @@ const PARALLEL_KINDS: ReadonlySet<VisualStep['kind']> = new Set([
   'passive',
   'event_effect',
   'prediction',
+  'hesitate',
 ]);
 
 export const MAX_PLAN_MS = 5500;

@@ -1,5 +1,5 @@
 import { expect, test, type BrowserContext, type Page } from '@playwright/test';
-import { login, pickAndLock, roundText } from './helpers.js';
+import { login, lockIn, pickAndLock, readyUp, roundText } from './helpers.js';
 
 // Rules 2.0.0 through the real UI: arena, prediction, hidden guesses, round event, settings.
 // Runs between duel.spec.ts and visual.spec.ts; it leaves no active match behind (it forfeits).
@@ -53,17 +53,17 @@ test('(a) the arena name shows in character select and in battle', async () => {
 
   await a.getByTestId('character-card-pyromancer').click();
   await b.getByTestId('character-card-frost_witch').click();
-  await a.getByTestId('ready-toggle').click();
-  await b.getByTestId('ready-toggle').click();
+  await readyUp(a);
+  await readyUp(b);
   await expect(a.getByTestId('battle-screen')).toBeVisible();
   await expect(b.getByTestId('battle-screen')).toBeVisible();
   await expect(a.getByTestId('lock-in')).toBeVisible();
 
-  await expect(a.getByTestId('arena-chip')).toHaveAttribute('aria-label', new RegExp(nameA));
-  await a.getByTestId('arena-chip').click();
-  await expect(a.getByTestId('hud-explain')).toContainText(nameA);
-  await a.getByTestId('hud-explain').click();
-  await expect(a.getByTestId('hud-explain')).toHaveCount(0);
+  // Arena rules live in the info sheet now (tap the info button, close with the X).
+  await a.getByTestId('info-button').click();
+  await expect(a.getByTestId('info-sheet')).toContainText(nameA);
+  await a.getByTestId('info-close').click();
+  await expect(a.getByTestId('info-sheet')).toHaveCount(0);
 });
 
 test('(b)(c)(d) lock with a prediction: +1 mana, hidden from the opponent, outcome in the log', async () => {
@@ -72,22 +72,24 @@ test('(b)(c)(d) lock with a prediction: +1 mana, hidden from the opponent, outco
 
   await a.getByTestId('action-fireball').click();
   const base = await lockedTotalCost(a);
-  await a.getByTestId('prediction-defence').click();
-  await expect(a.getByTestId('prediction-defence')).toHaveAttribute('aria-pressed', 'true');
-  expect(await lockedTotalCost(a)).toBe(base + 1);
-  await a.getByTestId('prediction-none').click();
-  expect(await lockedTotalCost(a)).toBe(base);
-  await a.getByTestId('prediction-defence').click();
-  expect(await lockedTotalCost(a)).toBe(base + 1);
-
+  // The guess window opens after Lock In; Back returns to choosing without sending anything.
   await a.getByTestId('lock-in').click();
+  await expect(a.getByTestId('prediction-picker')).toBeVisible();
+  await expect(a.getByTestId('prediction-status')).toContainText(`${base + 1} total`);
+  await a.getByTestId('guess-back').click();
+  await expect(a.getByTestId('prediction-picker')).toHaveCount(0);
+  await expect(a.getByTestId('own-locked')).toHaveCount(0);
+  await lockIn(a, 'defence');
   await expect(a.getByTestId('own-locked')).toBeVisible();
   await expect(a.getByTestId('own-prediction')).toBeVisible();
 
   // (c) B sees that A locked, and nothing about the guess.
   await expect(b.getByTestId('opponent-locked')).toBeVisible();
   await expect(b.getByTestId('own-prediction')).toHaveCount(0);
+  // The guess-ready state is public and lives in the info sheet.
+  await b.getByTestId('info-button').click();
   await expect(b.getByTestId('prediction-state-1')).toBeVisible();
+  await b.getByTestId('info-close').click();
   const bText = await b.evaluate(() => document.body.innerText);
   expect(bText).not.toMatch(/Your guess/i);
   expect(bText).not.toMatch(/guessed/i);
@@ -130,10 +132,10 @@ test('(f) the round 3 event banner appears after two quick rounds', async () => 
   await expect.poll(async () => await roundText(a), { timeout: 30_000 }).not.toBe(before);
   expect(await roundText(a)).toMatch(/3/);
   for (const p of [a, b]) {
-    await expect(p.getByTestId('event-banner')).toBeVisible({ timeout: 15_000 });
+    // The banner shows briefly in the one banner queue; the info button keeps the event flagged.
+    await expect(p.getByTestId('event-banner')).toHaveText(/\S{3,}/, { timeout: 15_000 });
     await expect(p.getByTestId('event-chip')).toHaveAttribute('data-active', 'true');
   }
-  await expect(a.getByTestId('event-banner')).toHaveText(/\S{3,}/);
 });
 
 test('(e) settings: cat skin and master volume persist across reload', async () => {

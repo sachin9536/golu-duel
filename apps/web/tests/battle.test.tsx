@@ -59,7 +59,9 @@ describe('Battle screen', () => {
     expect(screen.getByTestId('charge-1').textContent).toBe('40');
     expect(screen.getByTestId('shield-1').textContent).toBe('12');
     expect(screen.getByTestId('hp-2').textContent).toBe('55');
-    expect(screen.getByTestId('status-1-burning').textContent).toContain('Burning');
+    expect(screen.getByTestId('status-1-burning').getAttribute('aria-label')).toContain('Burning');
+    // Billi lives in the info sheet now.
+    fireEvent.click(screen.getByTestId('info-button'));
     expect(screen.getByTestId('billi-1')).toBeTruthy();
     expect(screen.getByTestId('player-name-2').textContent).toBe('Ravi');
   });

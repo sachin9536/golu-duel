@@ -200,6 +200,7 @@ Suggested tables (refine when implementing migrations):
 - `state_version`
 - `rules_version`
 - `arena_id` (text, nullable; added by migration `0002_add_match_arena`, an additive `ADD COLUMN`; NULL for matches created before rules 2.0.0)
+- `options_json` (jsonb NOT NULL DEFAULT `'{}'`; migration `0003_add_match_options_timer`; `{mode, turnSeconds}`, `{}` means standard / no timer)
 
 ### `match_players`
 
@@ -209,6 +210,7 @@ Suggested tables (refine when implementing migrations):
 - `final_health`
 - `damage_dealt`
 - `damage_received`
+- `loadout_json` (jsonb, nullable; migration 0003; the player's 7 saved draft picks, private until the match starts)
 
 ### `match_rounds`
 
@@ -219,6 +221,7 @@ Suggested tables (refine when implementing migrations):
 - resulting state snapshot or state reference
 - `rng_seed` or recorded RNG result metadata
 - `resolved_at`
+- `deadline_at` (timestamptz, nullable; migration 0003; turn-timer deadline, NULL when the match has no timer). A partial index covers planning rows with a deadline.
 
 Action commitments are private server data. Never expose the opponent's pending action through public match snapshots or socket events.
 
@@ -272,6 +275,14 @@ The application must be fully developable locally without requiring the owner to
 - **Event draws.** `resolveInTx` uses one recording random source for `resolveRound` and `startNextRound`; `match_rounds.rng_draws` of the resolved round holds the resolution draws followed by the next round's event draws. The `ROUND_EVENT` / `EVENT_EFFECT` events are stored in `match_events` with the resolved round's events.
 - **Prediction.** Stored privately in `p1_action` / `p2_action` as `{actionId, prediction}`.
 - **Cat skin / volume.** `player_profiles.settings_json.catSkin` and `masterVolume`.
+
+### Rules 2.1.0 persistence notes
+
+- **Migration 0003** (`drizzle/0003_add_match_options_timer.sql`) is additive: `matches.options_json`, `match_rounds.deadline_at`, `match_players.loadout_json` and the partial index `match_rounds_deadline_idx`. No data is rewritten.
+- **Loadouts.** Saved in `match_players.loadout_json` at `player:ready` (or the recommended spellbook when none was sent); when both players are ready they are passed to `createInitialState`, written into `state_json`, and become public in views. The view builder never copies the opponent's `loadout_json`: their `loadout` is `null` while `status = 'setup'`.
+- **Turn timer.** `MatchService.deadlineFor` stores `now + turnSeconds` in `match_rounds.deadline_at` whenever a round row is inserted (match start and `resolveInTx`). `MatchService.expireOverdue(matchId?)` selects planning rounds of active matches whose deadline has passed, and for each takes the per-match mutex and a `SELECT ... FOR UPDATE` transaction, re-checks (still the current round, still planning, deadline passed), writes `hesitate` for unlocked players and calls `resolveInTx`, the same path as a normal second lock, so a round can be resolved only once whoever gets there first. `createRealtime` runs the sweep every 2 s (`turnSweepMs`, `setInterval` + `unref`, cleared and awaited in `close()`, overlapping ticks skipped) and calls `expireOverdue(matchId)` before building a `lobby:join` / `match:reconnect` snapshot, so a reconnect never shows a stale planning view. The deadline is only in the database; nothing is held in memory, so a restart simply resumes the sweep. The service clock is injectable (`now`) for tests.
+- **Stored actions.** `match_rounds.p1_action/p2_action` may hold `{actionId: 'hesitate', prediction: null}`; `parseStoredAction` reads it for resolution while client-facing parsing (`parseSubmittedAction`) still rejects it.
+- **Old matches.** `normalizeState` adds `options` (standard, no timer), `maxHealth` 100, an unrestricted hand, no hazard warning and no sudden death; `options_json = '{}'` reads as standard; rounds without `deadline_at` never expire.
 
 ## 9. Socket.IO event contract
 

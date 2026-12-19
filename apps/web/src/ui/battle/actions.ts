@@ -124,6 +124,8 @@ export function disabledReasonText(a: ActionAvailability, view: MatchView): stri
       return 'Signature of another character';
     case 'unknown_action':
       return 'Unavailable';
+    case 'not_in_loadout':
+      return 'Not in your spellbook';
     case 'prediction_unavailable':
       return 'Unavailable right now';
     case null:

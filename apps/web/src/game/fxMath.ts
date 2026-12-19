@@ -99,10 +99,29 @@ export class TimeBudget {
 export const SAFE_X_MIN = (800 - 570) / 2 + 8;
 export const SAFE_X_MAX = 800 - SAFE_X_MIN;
 
+let bandMin = SAFE_X_MIN;
+let bandMax = SAFE_X_MAX;
+
+/** The stage framing reports which horizontal slice of the world is currently on screen. */
+export function setSafeBand(min: number, max: number): void {
+  if (max - min < 120) return;
+  bandMin = min;
+  bandMax = max;
+}
+
+export function resetSafeBand(): void {
+  bandMin = SAFE_X_MIN;
+  bandMax = SAFE_X_MAX;
+}
+
+export function getSafeBand(): { min: number; max: number } {
+  return { min: bandMin, max: bandMax };
+}
+
 /** Clamp a centred label of `halfWidth` so it stays fully inside the always-visible band. */
 export function clampToSafeX(x: number, halfWidth: number): number {
-  const lo = SAFE_X_MIN + halfWidth;
-  const hi = SAFE_X_MAX - halfWidth;
+  const lo = bandMin + halfWidth;
+  const hi = bandMax - halfWidth;
   if (lo > hi) return 400;
   return Math.min(hi, Math.max(lo, x));
 }

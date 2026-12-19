@@ -138,4 +138,22 @@ describe('Settings', () => {
     expect((await screen.findByTestId('settings-name-msg')).textContent).toContain('1–24');
     expect(api.patchProfile).not.toHaveBeenCalled();
   });
+
+  it('defaults vibration on, saves the toggle and notes the iPhone limitation', async () => {
+    const profile = { displayName: 'Asha', avatarId: 'star', settings: {} };
+    const api = fakeApi({
+      patchProfile: vi.fn(() => Promise.resolve({ ok: true as const, data: profile })),
+    });
+    const { dispatched } = renderApp(<Settings />, { api, client: fakeClient() });
+    const box = screen.getByTestId<HTMLInputElement>('settings-vibration');
+    expect(box.checked).toBe(true);
+    expect(screen.getByTestId('settings-vibration-note').textContent).toContain('iPhone');
+    fireEvent.click(box);
+    await waitFor(() => {
+      expect(api.patchProfile).toHaveBeenCalledWith({ settings: { vibration: false } });
+    });
+    expect(dispatched.find((a) => a.type === 'settings/set')).toMatchObject({
+      settings: { vibration: false },
+    });
+  });
 });

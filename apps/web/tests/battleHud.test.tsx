@@ -1,8 +1,8 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { Bar } from '../src/ui/common/Bar';
 import { Battle } from '../src/ui/battle/Battle';
-import { buildActionGroups, GROUP_TABS } from '../src/ui/battle/actions';
+import { buildActionGroups } from '../src/ui/battle/actions';
 import { cueId } from '../src/ui/battle/cues';
 import { authedState, makeView, renderApp } from './fixtures';
 
@@ -27,15 +27,17 @@ describe('battle HUD', () => {
     expect(screen.getByTestId('c').textContent).toBe('100');
   });
 
-  it('shows 10 mana gems and tab buttons for each card group', () => {
+  it('shows slim HP, mana and ultimate bars and one drawer row with every card group', () => {
     const view = makeView();
-    const { container } = renderApp(<Battle view={view} />, {
-      state: authedState({ match: view }),
-    });
-    expect(container.querySelectorAll('.bt-mana__gem')).toHaveLength(20);
+    renderApp(<Battle view={view} />, { state: authedState({ match: view }) });
+    expect(screen.getAllByRole('progressbar', { name: 'Mana' })).toHaveLength(2);
+    expect(screen.getAllByRole('progressbar', { name: 'Ultimate' })).toHaveLength(2);
+    const row = screen.getByRole('group', { name: 'Your cards' });
     for (const g of buildActionGroups(view)) {
-      expect(screen.getByRole('button', { name: GROUP_TABS[g.group] })).toBeTruthy();
+      expect(within(row).getByRole('group', { name: g.title })).toBeTruthy();
     }
+    // No category tabs any more.
+    expect(screen.queryByRole('button', { name: 'Spells' })).toBeNull();
   });
 
   it('a disabled card explains itself on tap without selecting', () => {
