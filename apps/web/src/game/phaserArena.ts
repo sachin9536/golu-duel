@@ -8,6 +8,7 @@ import type { SfxId } from '../audio/sfx';
 import { MAX_REDUCED_PLAN_MS, planResolution } from './choreography';
 import { ARENA_H, ARENA_W, ArenaScene } from './arenaScene';
 import { resetSafeBand, setSafeBand } from './fxMath';
+import { themeFor } from './arenaThemes';
 import { DEFAULT_INSETS, stageFrame, type Insets, type StageMode } from './stageFrame';
 import type { ArenaController } from './types';
 
@@ -160,7 +161,11 @@ export async function createArenaController(
       }
     },
     setSnapshot(view: MatchView): void {
-      if (!destroyed) scene.setSnapshot(view);
+      if (destroyed) return;
+      const sky = themeFor(view.arena.id).sky;
+      const css = (n: number): string => `#${n.toString(16).padStart(6, '0')}`;
+      container.style.background = `linear-gradient(180deg, ${css(sky[0])} 0%, ${css(sky[1])} 55%, ${css(sky[2])} 100%)`;
+      scene.setSnapshot(view);
     },
     setReducedMotion(r: boolean): void {
       reduced = r;

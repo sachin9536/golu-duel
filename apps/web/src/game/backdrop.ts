@@ -88,6 +88,7 @@ export class ArenaBackdrop {
   private layers: Array<{ obj: Phaser.GameObjects.Graphics; amp: number; speed: number }> = [];
   private moonGlow: Phaser.GameObjects.Image | null = null;
   private lightning: Phaser.GameObjects.Rectangle | null = null;
+  private extras: Array<(t: number, animate: boolean) => void> = [];
   private owned: Phaser.GameObjects.GameObject[] = [];
   private theme: ArenaTheme;
   private readonly sideColor: Partial<Record<Side, number>> = {};
@@ -129,6 +130,7 @@ export class ArenaBackdrop {
     this.swayers = [];
     this.platforms = {};
     this.layers = [];
+    this.extras = [];
     this.moonGlow = null;
     this.lightning = null;
     this.theme = themeFor(id);
@@ -147,6 +149,7 @@ export class ArenaBackdrop {
     for (const p of t.props) this.drawNear(p);
     this.drawFog();
     this.drawAmbient();
+    this.drawLife();
     this.buildPlatform('left', this.platformX.left);
     this.buildPlatform('right', this.platformX.right);
     for (const side of ['left', 'right'] as const) {
@@ -617,6 +620,82 @@ export class ArenaBackdrop {
     }
   }
 
+  /** Extra sky life: drifting clouds, slow light shafts, flyers and shooting stars. */
+  private drawLife(): void {
+    const t = this.theme;
+    const r = rng(777);
+    const [, mid, low] = t.sky;
+    // Clouds: soft wide ellipses drifting across the upper sky, wrapped.
+    for (let i = 0; i < 5; i += 1) {
+      const y = 40 + r() * 140;
+      const speed = 5 + r() * 9;
+      const x0 = r() * 1100;
+      const img = this.scene.add
+        .image(0, y, TEX.dot)
+        .setTint(mix(low, 0xffffff, 0.35))
+        .setDepth(1)
+        .setScrollFactor(0.4)
+        .setScale(4 + r() * 4, 0.7 + r() * 0.6)
+        .setAlpha(0.12 + r() * 0.1);
+      this.extras.push((tt, an) => {
+        img.x = (an ? (x0 + tt * speed) % 1100 : x0) - 150;
+      });
+    }
+    // Light shafts: slanted additive beams that breathe.
+    for (let i = 0; i < 3; i += 1) {
+      const x = 120 + i * 280 + r() * 60;
+      const beam = this.scene.add
+        .rectangle(x, 150, 70 + r() * 50, 520, mix(mid, 0xffffff, 0.5), 1)
+        .setAngle(-18 + r() * 8)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setDepth(2)
+        .setAlpha(0);
+      const ph = r() * 6.28;
+      const sp = 0.25 + r() * 0.3;
+      this.extras.push((tt, an) => {
+        beam.setAlpha(an ? 0.035 + 0.03 * Math.sin(tt * sp + ph) : 0.04);
+        beam.x = x + (an ? Math.sin(tt * 0.1 + ph) * 18 : 0);
+      });
+    }
+    // Flyers (birds by day, bats by night): flapping V shapes crossing the sky.
+    const night = t.stars;
+    for (let i = 0; i < 3; i += 1) {
+      const g = this.scene.add.graphics().setDepth(3).setScrollFactor(0.6);
+      const y0 = 60 + r() * 110;
+      const speed = 28 + r() * 22;
+      const off = r() * 1000;
+      const sz = 5 + r() * 4;
+      const col = night ? 0x120a24 : 0x1c2340;
+      this.extras.push((tt, an) => {
+        const flap = an ? Math.sin(tt * 7 + i) : 0.3;
+        g.clear();
+        g.lineStyle(2, col, 0.85);
+        g.beginPath();
+        g.moveTo(-sz, -sz * 0.5 * flap);
+        g.lineTo(0, sz * 0.3);
+        g.lineTo(sz, -sz * 0.5 * flap);
+        g.strokePath();
+        g.x = (an ? (off + tt * speed) % 1000 : off) - 100;
+        g.y = y0 + (an ? Math.sin(tt * 0.6 + i) * 10 : 0);
+      });
+    }
+    // Shooting star on starry skies: a quick streak every ~9s.
+    if (t.stars) {
+      const streak = this.scene.add
+        .image(0, 0, TEX.spark)
+        .setBlendMode(Phaser.BlendModes.ADD)
+        .setDepth(1)
+        .setScale(0.5, 0.12)
+        .setAngle(28)
+        .setAlpha(0);
+      this.extras.push((tt, an) => {
+        const c = an ? (tt % 9) / 1.1 : 2;
+        if (c >= 1) return void streak.setAlpha(0);
+        streak.setPosition(120 + c * 380, 20 + c * 200).setAlpha(Math.sin(c * Math.PI) * 0.9);
+      });
+    }
+  }
+
   private drawWash(): void {
     const [color, alpha] = this.theme.wash;
     if (alpha > 0)
@@ -733,12 +812,13 @@ export class ArenaBackdrop {
         );
       else m.img.setAlpha(m.alpha);
     }
+    for (const ex of this.extras) ex(t, animate);
     this.lightning?.setAlpha(animate ? lightningAlpha(t) : 0);
     for (const side of ['left', 'right'] as const) {
       const p = this.platforms[side];
       if (!p) continue;
       p.rune.setAlpha(animate ? 0.6 + 0.3 * Math.sin(t * 1.6 + (side === 'left' ? 0 : 2)) : 0.8);
-      p.rocks.y = p.baseY + (animate ? Math.sin(t * 1.2 + (side === 'left' ? 0 : 1.5)) * 4 : 0);
+      p.rocks.y = p.baseY + (animate ? Math.sin(t * 1.2 + (side === 'left' ? 0 : 1.5)) * 6 : 0);
     }
   }
 }

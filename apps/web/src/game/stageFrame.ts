@@ -101,15 +101,9 @@ export function stageFrame(
   const bcx = (box.x0 + box.x1) / 2;
   const bcy = (box.y0 + box.y1) / 2;
   const left = clampAxis(ax + aw / 2 - bcx * scale, width, cw);
-  // Portrait: a host shorter than the area rests on the bottom edge, so the leftover space is
-  // sky behind the HUD instead of a dead band under the lava.
-  const centred = ay + ah / 2 - bcy * scale;
-  const grounded = ch - insets.bottom - height;
-  const top = clampAxis(
-    layout === 'tall' && height < ah ? Math.max(centred, grounded) : centred,
-    height,
-    ch,
-  );
+  // Always centre the important box vertically; any leftover band is filled by the themed stage
+  // background (sky above, ground below) so wizards never sit pressed to the bottom edge.
+  const top = clampAxis(ay + ah / 2 - bcy * scale, height, ch);
   const min = Math.max(0, -left / scale);
   const max = Math.min(WORLD_W, (cw - left) / scale);
   return {

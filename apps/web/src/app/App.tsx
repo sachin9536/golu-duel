@@ -7,7 +7,12 @@ import { createApi, type Api } from '../net/api';
 import { createGameClient, type GameClient } from '../net/gameClient';
 import { createSocketPort } from '../net/port';
 import { appReducer, createInitialState, screenOf, type AppAction } from '../state/reducer';
-import { loadLocalSettings, mergeSettings, saveLocalSettings } from '../state/settings';
+import {
+  DEFAULT_SETTINGS,
+  loadLocalSettings,
+  mergeSettings,
+  saveLocalSettings,
+} from '../state/settings';
 import { Battle } from '../ui/battle/Battle';
 import { CharacterSelect } from '../ui/CharacterSelect';
 import { ConnectionBanner } from '../ui/common/ConnectionBanner';
@@ -142,7 +147,7 @@ export function App({ services }: { services?: Partial<AppServices> }) {
       });
       dispatch({
         type: 'settings/set',
-        settings: mergeSettings(loadLocalSettings(), r.data.settings),
+        settings: mergeSettings(DEFAULT_SETTINGS, r.data.settings),
       });
     });
     return () => {
