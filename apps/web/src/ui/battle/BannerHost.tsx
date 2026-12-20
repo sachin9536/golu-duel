@@ -9,11 +9,14 @@ import { cssVars } from './cssVars';
 export function BannerHost({
   banners,
   onDone,
+  paused = false,
 }: {
   banners: readonly Banner[];
   onDone: (id: number) => void;
+  /** Hold the queue (nothing shown, no timer running), e.g. while the clash banner is up. */
+  paused?: boolean;
 }) {
-  const head = banners[0] ?? null;
+  const head = paused ? null : (banners[0] ?? null);
   const id = head?.id ?? null;
   const ms = head?.ms ?? 0;
   useEffect(() => {

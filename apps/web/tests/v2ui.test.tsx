@@ -95,9 +95,15 @@ describe('guess window', () => {
       expect(screen.getByTestId(`prediction-${c}`)).toBeTruthy();
     expect(screen.getByTestId('prediction-none')).toBeTruthy();
     expect(screen.getByTestId('guess-back')).toBeTruthy();
-    expect(screen.getByTestId('prediction-status').textContent).toContain('+1 mana (3 total)');
-    expect(screen.getByTestId('prediction-reason').textContent).toContain('+2 mana');
-    expect(screen.getByTestId('prediction-reason').textContent).toContain('+10 charge');
+    // Free Read: free to guess, +1 mana and +10 charge when right, nothing lost when wrong.
+    const status = screen.getByTestId('prediction-status').textContent;
+    expect(status).toContain('guessing is free');
+    expect(status).not.toMatch(/costs|\+1 mana \(/);
+    const reason = screen.getByTestId('prediction-reason').textContent;
+    expect(reason).toContain('+1 mana');
+    expect(reason).toContain('+10 ultimate charge');
+    expect(reason).toContain('nothing lost');
+    expect(reason).not.toMatch(/next round|cooldown|lockout/i);
   });
 
   it('sends the action with the chosen guess, and only after the choice', async () => {
@@ -135,37 +141,19 @@ describe('guess window', () => {
     expect(screen.getByTestId('action-fireball').getAttribute('aria-pressed')).toBe('true');
   });
 
-  it('on lockout it sends at once without a guess and says why', async () => {
+  it('offers the guess even on 0 mana and with an old lockout value (Free Read)', () => {
     const view = makeView({
       round: 2,
       players: [
-        player(1, { combat: combatant('pyromancer', { predictionReadyOnRound: 4 }) }),
+        player(1, { combat: combatant('pyromancer', { mana: 2, predictionReadyOnRound: 9 }) }),
         player(2),
       ],
     });
-    const client = fakeClient();
-    const { dispatched } = renderApp(<ActionPanel view={view} />, { client });
-    pick('fireball');
-    expect(screen.queryByTestId('prediction-picker')).toBeNull();
-    await waitFor(() => {
-      expect(client.submitAction).toHaveBeenCalledTimes(1);
-    });
-    expect(vi.mocked(client.submitAction).mock.calls[0]?.[2]).toBeNull();
-    expect(bannerTexts(dispatched)).toEqual(['Guess on cooldown, back in round 4']);
-  });
-
-  it('without the mana for card + 1 it sends at once and says so', async () => {
-    const view = makeView({
-      players: [player(1, { combat: combatant('pyromancer', { mana: 2 }) }), player(2)],
-    });
-    const client = fakeClient();
-    const { dispatched } = renderApp(<ActionPanel view={view} />, { client });
-    pick('fireball'); // costs 2, +1 for the guess = 3 > 2 mana
-    expect(screen.queryByTestId('prediction-picker')).toBeNull();
-    await waitFor(() => {
-      expect(client.submitAction).toHaveBeenCalledTimes(1);
-    });
-    expect(bannerTexts(dispatched)).toEqual(['Not enough mana to guess']);
+    const { dispatched } = renderApp(<ActionPanel view={view} />);
+    pick('fireball'); // costs 2 of the 2 mana: the guess adds nothing
+    expect(screen.getByTestId('prediction-picker')).toBeTruthy();
+    expect(screen.queryByText(/not enough mana/i)).toBeNull();
+    expect(bannerTexts(dispatched)).toEqual([]);
   });
 
   it('shows only your own locked guess and never the opponent’s', () => {
@@ -240,7 +228,7 @@ describe('battle HUD v2 (info sheet)', () => {
     expect(screen.getByTestId('passive-tip-1').textContent).toContain('Heat');
   });
 
-  it('shows Elusive when active and the guess state for both fighters', () => {
+  it('shows Elusive when active, and the Free Read rule instead of a guess lockout', () => {
     const view = makeView({
       round: 2,
       players: [
@@ -257,8 +245,13 @@ describe('battle HUD v2 (info sheet)', () => {
     renderApp(<Battle view={view} />, { state: authedState({ match: view }) });
     fireEvent.click(screen.getByTestId('info-button'));
     expect(screen.getByTestId('passive-state-1').textContent).toContain('Elusive');
-    expect(screen.getByTestId('prediction-state-1').textContent).toContain('round 5');
-    expect(screen.getByTestId('prediction-state-2').getAttribute('data-ready')).toBe('true');
+    const free = screen.getByTestId('info-free-read').textContent;
+    expect(free).toContain('Free Read');
+    expect(free).toContain('+1 mana');
+    expect(free).toContain('+10 ultimate charge');
+    // No per-player lockout line any more, whatever the server still reports.
+    expect(screen.queryByTestId('prediction-state-1')).toBeNull();
+    expect(screen.getByTestId('info-sheet').textContent).not.toMatch(/guess back in round/i);
   });
 });
 

@@ -173,17 +173,17 @@ const comboMod = (value: number) => ({ kind: 'flat', source: 'combo', value });
 /* ---------- 16.7 version ---------- */
 
 describe('§16.7 rules version', () => {
-  it('RULES_VERSION is 2.1.0', () => {
-    expect(RULES_VERSION).toBe('2.1.0');
+  it('RULES_VERSION is 2.2.0', () => {
+    expect(RULES_VERSION).toBe('2.2.0');
   });
-  it('new matches carry rulesVersion 2.1.0', () => {
-    expect(mk('pyromancer', 'frost_witch').rulesVersion).toBe('2.1.0');
+  it('new matches carry rulesVersion 2.2.0', () => {
+    expect(mk('pyromancer', 'frost_witch').rulesVersion).toBe('2.2.0');
   });
-  it('resolveRound and startNextRound keep rulesVersion 2.1.0', () => {
+  it('resolveRound and startNextRound keep rulesVersion 2.2.0', () => {
     const s = mk('pyromancer', 'frost_witch');
     const r = res(s, 'dodge', 'dodge');
-    expect(r.state.rulesVersion).toBe('2.1.0');
-    expect(startRnd(r.state).state.rulesVersion).toBe('2.1.0');
+    expect(r.state.rulesVersion).toBe('2.2.0');
+    expect(startRnd(r.state).state.rulesVersion).toBe('2.2.0');
   });
 });
 
@@ -764,7 +764,7 @@ describe('§16.3 frozen_tundra blizzard', () => {
     const r = into('frozen_tundra', 6, [0]);
     for (const p of r.state.players) expect(hasStatus(p, 'frozen')).toBe(false);
   });
-  it('Fireball against a blizzard-Frozen target gets +25% (18 -> 22.5, tundra fire -2 -> 21)', () => {
+  it('Fireball against a blizzard-Frozen target gets Melt +5 (18 + 5, tundra fire -2 = 21)', () => {
     const { state } = into('frozen_tundra', 5);
     const r = res(state, 'fireball', 'stone_wall');
     expect(dmg(r, 0, 'fireball')?.totalDamage).toBe(21);
@@ -911,18 +911,18 @@ describe('§16.4 element combos', () => {
   const comboEvent = (r: RoundResolution) => of(r, 'COMBO_TRIGGERED');
 
   describe('Overload (Lightning vs Burning)', () => {
-    it('Lightning Bolt against Burning deals 20 + 4 = 24 with a combo modifier', () => {
+    it('Lightning Bolt against Burning deals 20 + 5 = 25 with a combo modifier', () => {
       const s = mk('stormcaller', 'earth_guardian', { p1: { statuses: burning() } });
       const r = res(s, 'lightning_bolt', 'stone_wall');
       const e = dmg(r, 0, 'lightning_bolt');
-      expect(e?.totalDamage).toBe(24);
-      expect(e?.modifiers).toContainEqual(comboMod(4));
+      expect(e?.totalDamage).toBe(25);
+      expect(e?.modifiers).toContainEqual(comboMod(5));
     });
     it('emits COMBO_TRIGGERED { attacker, target, combo, bonus }', () => {
       const s = mk('stormcaller', 'earth_guardian', { p1: { statuses: burning() } });
       const r = res(s, 'lightning_bolt', 'stone_wall');
       expect(comboEvent(r)).toEqual([
-        { type: 'COMBO_TRIGGERED', attacker: 0, target: 1, combo: 'overload', bonus: 4 },
+        { type: 'COMBO_TRIGGERED', attacker: 0, target: 1, combo: 'overload', bonus: 5 },
       ]);
     });
     it('consumes Burning', () => {
@@ -936,35 +936,35 @@ describe('§16.4 element combos', () => {
         reason: 'consumed',
       });
     });
-    it('applies to signatures (Chain Spark 22 + 4)', () => {
+    it('applies to signatures (Chain Spark 22 + 5)', () => {
       const s = mk('stormcaller', 'earth_guardian', { p1: { statuses: burning() } });
-      expect(dmg(res(s, 'chain_spark', 'stone_wall'), 0, 'chain_spark')?.totalDamage).toBe(26);
+      expect(dmg(res(s, 'chain_spark', 'stone_wall'), 0, 'chain_spark')?.totalDamage).toBe(27);
     });
-    it('applies to ultimates (Thunder God 30 + 4)', () => {
+    it('applies to ultimates (Thunder God 30 + 5)', () => {
       const s = mk('stormcaller', 'earth_guardian', {
         p0: { ultimateCharge: 100 },
         p1: { statuses: burning() },
       });
       const r = res(s, 'thunder_god', 'stone_wall');
-      expect(dmg(r, 0, 'thunder_god')?.totalDamage).toBe(34);
-      expect(comboEvent(r)[0]).toMatchObject({ combo: 'overload', bonus: 4 });
+      expect(dmg(r, 0, 'thunder_god')?.totalDamage).toBe(35);
+      expect(comboEvent(r)[0]).toMatchObject({ combo: 'overload', bonus: 5 });
     });
-    it('stacks with the Lightning-vs-Soaked +5: 20 + 5 + 4 = 29, both statuses consumed', () => {
+    it('stacks with Shock (Lightning vs Soaked): 20 + 5 + 5 = 30, both statuses consumed', () => {
       const s = mk('stormcaller', 'earth_guardian', {
         p1: { statuses: [...burning(), ...soaked()] },
       });
       const r = res(s, 'lightning_bolt', 'stone_wall');
-      expect(dmg(r, 0, 'lightning_bolt')?.totalDamage).toBe(29);
+      expect(dmg(r, 0, 'lightning_bolt')?.totalDamage).toBe(30);
       expect(hasStatus(r.state.players[1], 'burning')).toBe(false);
       expect(hasStatus(r.state.players[1], 'soaked')).toBe(false);
     });
-    it('stacks with the arena bonus (storm_temple +3): 20 + 3 + 4 = 27', () => {
+    it('stacks with the arena bonus (storm_temple +3): 20 + 3 + 5 = 28', () => {
       const s = mk('stormcaller', 'earth_guardian', {
         arena: 'storm_temple',
         p1: { statuses: burning() },
       });
       expect(dmg(res(s, 'lightning_bolt', 'stone_wall'), 0, 'lightning_bolt')?.totalDamage).toBe(
-        27,
+        28,
       );
     });
     it('does nothing if the target is not Burning', () => {
@@ -994,17 +994,17 @@ describe('§16.4 element combos', () => {
   });
 
   describe('Shatter (Ice vs Soaked)', () => {
-    it('Ice Shard against Soaked deals 14 + 4 = 18 and gets no Lightning-style +5', () => {
+    it('Ice Shard against Soaked deals 14 + 5 = 19', () => {
       const s = mk('earth_guardian', 'earth_guardian', { p1: { statuses: soaked() } });
       const r = res(s, 'ice_shard', 'stone_wall');
       const e = dmg(r, 0, 'ice_shard');
-      expect(e?.totalDamage).toBe(18);
-      expect(e?.modifiers).toContainEqual(comboMod(4));
+      expect(e?.totalDamage).toBe(19);
+      expect(e?.modifiers).toContainEqual(comboMod(5));
     });
-    it('emits COMBO_TRIGGERED shatter with bonus 4', () => {
+    it('emits COMBO_TRIGGERED shatter with bonus 5', () => {
       const s = mk('earth_guardian', 'earth_guardian', { p1: { statuses: soaked() } });
       expect(comboEvent(res(s, 'ice_shard', 'stone_wall'))).toEqual([
-        { type: 'COMBO_TRIGGERED', attacker: 0, target: 1, combo: 'shatter', bonus: 4 },
+        { type: 'COMBO_TRIGGERED', attacker: 0, target: 1, combo: 'shatter', bonus: 5 },
       ]);
     });
     it('consumes Soaked but still applies Frozen', () => {
@@ -1013,25 +1013,25 @@ describe('§16.4 element combos', () => {
       expect(hasStatus(r.state.players[1], 'soaked')).toBe(false);
       expect(hasStatus(r.state.players[1], 'frozen')).toBe(true);
     });
-    it('applies to signatures (Frost Prison 10 + 4 = 14)', () => {
+    it('applies to signatures (Frost Prison 10 + 5 = 15)', () => {
       const s = mk('frost_witch', 'earth_guardian', { p1: { statuses: soaked() } });
-      expect(dmg(res(s, 'frost_prison', 'stone_wall'), 0, 'frost_prison')?.totalDamage).toBe(14);
+      expect(dmg(res(s, 'frost_prison', 'stone_wall'), 0, 'frost_prison')?.totalDamage).toBe(15);
     });
-    it('applies to ultimates (Absolute Zero 22 + 4 = 26)', () => {
+    it('applies to ultimates (Absolute Zero 22 + 5 = 27)', () => {
       const s = mk('frost_witch', 'earth_guardian', {
         p0: { ultimateCharge: 100 },
         p1: { statuses: soaked() },
       });
       const r = res(s, 'absolute_zero', 'stone_wall');
-      expect(dmg(r, 0, 'absolute_zero')?.totalDamage).toBe(26);
-      expect(comboEvent(r)[0]).toMatchObject({ combo: 'shatter', bonus: 4 });
+      expect(dmg(r, 0, 'absolute_zero')?.totalDamage).toBe(27);
+      expect(comboEvent(r)[0]).toMatchObject({ combo: 'shatter', bonus: 5 });
     });
-    it('stacks with the arena bonus and Frozen Focus (tundra +3, vs Frozen +3): 14 + 3 + 3 + 4 = 24', () => {
+    it('stacks with the arena bonus and Frozen Focus (tundra +3, vs Frozen +3): 14 + 3 + 3 + 5 = 25', () => {
       const s = mk('frost_witch', 'earth_guardian', {
         arena: 'frozen_tundra',
         p1: { statuses: [...soaked(), status('frozen', 0, 5, 0)] },
       });
-      expect(dmg(res(s, 'ice_shard', 'stone_wall'), 0, 'ice_shard')?.totalDamage).toBe(24);
+      expect(dmg(res(s, 'ice_shard', 'stone_wall'), 0, 'ice_shard')?.totalDamage).toBe(25);
     });
     it('does nothing if the target is not Soaked', () => {
       const s = mk('earth_guardian', 'earth_guardian');
@@ -1048,17 +1048,17 @@ describe('§16.4 element combos', () => {
   });
 
   describe('Steam (Water vs Burning)', () => {
-    it('Water Surge against Burning deals 12 + 3 = 15 with a combo modifier', () => {
+    it('Water Surge against Burning deals 12 + 5 = 17 with a combo modifier', () => {
       const s = mk('earth_guardian', 'earth_guardian', { p1: { statuses: burning() } });
       const r = res(s, 'water_surge', 'stone_wall');
       const e = dmg(r, 0, 'water_surge');
-      expect(e?.totalDamage).toBe(15);
-      expect(e?.modifiers).toContainEqual(comboMod(3));
+      expect(e?.totalDamage).toBe(17);
+      expect(e?.modifiers).toContainEqual(comboMod(5));
     });
-    it('emits COMBO_TRIGGERED steam with bonus 3', () => {
+    it('emits COMBO_TRIGGERED steam with bonus 5', () => {
       const s = mk('earth_guardian', 'earth_guardian', { p1: { statuses: burning() } });
       expect(comboEvent(res(s, 'water_surge', 'stone_wall'))).toEqual([
-        { type: 'COMBO_TRIGGERED', attacker: 0, target: 1, combo: 'steam', bonus: 3 },
+        { type: 'COMBO_TRIGGERED', attacker: 0, target: 1, combo: 'steam', bonus: 5 },
       ]);
     });
     it("removes the target's Burning, and Soaked is still applied", () => {
@@ -1076,12 +1076,12 @@ describe('§16.4 element combos', () => {
       expect(hasStatus(r.state.players[0], 'burning')).toBe(false);
       expect(hasStatus(r.state.players[1], 'burning')).toBe(false);
     });
-    it('stacks with the arena bonus (sunken_shrine +3): 12 + 3 + 3 = 18', () => {
+    it('stacks with the arena bonus (sunken_shrine +3): 12 + 5 + 3 = 20', () => {
       const s = mk('earth_guardian', 'earth_guardian', {
         arena: 'sunken_shrine',
         p1: { statuses: burning() },
       });
-      expect(dmg(res(s, 'water_surge', 'stone_wall'), 0, 'water_surge')?.totalDamage).toBe(18);
+      expect(dmg(res(s, 'water_surge', 'stone_wall'), 0, 'water_surge')?.totalDamage).toBe(20);
     });
     it('does nothing if the target is not Burning (Water Surge stays 12)', () => {
       const s = mk('earth_guardian', 'earth_guardian');
@@ -1098,19 +1098,25 @@ describe('§16.4 element combos', () => {
   });
 
   describe('interactions and snapshot', () => {
-    it('Fireball vs Frozen +25% remains, and Fire has no combo (18 * 1.25 = 22.5 -> 23)', () => {
+    it('Fireball vs Frozen is the Melt combo: flat +5 (18 + 5 = 23), no percent bonus', () => {
       const s = mk('earth_guardian', 'earth_guardian', {
         p1: { statuses: [status('frozen', 0, 5, 0)] },
       });
       const r = res(s, 'fireball', 'stone_wall');
       expect(dmg(r, 0, 'fireball')?.totalDamage).toBe(23);
-      expect(comboEvent(r)).toEqual([]);
+      expect(comboEvent(r)).toEqual([
+        { type: 'COMBO_TRIGGERED', attacker: 0, target: 1, combo: 'melt', bonus: 5 },
+      ]);
+      expect(hasStatus(r.state.players[1], 'frozen')).toBe(false);
     });
-    it('Lightning vs Soaked alone keeps +5 and fires no combo', () => {
+    it('Lightning vs Soaked is the Shock combo: flat +5 and Soaked is consumed', () => {
       const s = mk('stormcaller', 'earth_guardian', { p1: { statuses: soaked() } });
       const r = res(s, 'lightning_bolt', 'stone_wall');
       expect(dmg(r, 0, 'lightning_bolt')?.totalDamage).toBe(25);
-      expect(comboEvent(r)).toEqual([]);
+      expect(comboEvent(r)).toEqual([
+        { type: 'COMBO_TRIGGERED', attacker: 0, target: 1, combo: 'shock', bonus: 5 },
+      ]);
+      expect(hasStatus(r.state.players[1], 'soaked')).toBe(false);
     });
     it('combo bonuses use the pre-damage snapshot: simultaneous attacks both see the old statuses', () => {
       // P0 Water Surge cleanses its own Burning; P1 Lightning still sees P0 Burning in the snapshot.
@@ -1119,8 +1125,8 @@ describe('§16.4 element combos', () => {
         p1: { statuses: burning(0) },
       });
       const r = res(s, 'water_surge', 'lightning_bolt');
-      expect(dmg(r, 0, 'water_surge')?.totalDamage).toBe(15);
-      expect(dmg(r, 1, 'lightning_bolt')?.totalDamage).toBe(24);
+      expect(dmg(r, 0, 'water_surge')?.totalDamage).toBe(17);
+      expect(dmg(r, 1, 'lightning_bolt')?.totalDamage).toBe(25);
       expect(
         comboEvent(r)
           .map((e) => e.combo)
@@ -1131,7 +1137,7 @@ describe('§16.4 element combos', () => {
       const s = mk('earth_guardian', 'earth_guardian', { p1: { statuses: soaked() } });
       const mods = dmg(res(s, 'ice_shard', 'stone_wall'), 0, 'ice_shard')?.modifiers ?? [];
       const combo = mods.filter((m) => (m as Loose).source === 'combo');
-      expect(combo).toEqual([comboMod(4)]);
+      expect(combo).toEqual([comboMod(5)]);
     });
   });
 });
@@ -1308,9 +1314,9 @@ describe('§16.7 normalizeState from a 2.0.0 state', () => {
   }
   const norm = (s: MatchState) => normalizeState(s);
 
-  it('sets rulesVersion 2.1.0, options standard/null and maxHealth 100', () => {
+  it('sets rulesVersion 2.2.0, options standard/null and maxHealth 100', () => {
     const n = v(norm(v20()));
-    expect(n.rulesVersion).toBe('2.1.0');
+    expect(n.rulesVersion).toBe('2.2.0');
     expect(n.options).toEqual({ mode: 'standard', turnSeconds: null });
     expect(n.maxHealth).toBe(100);
   });
@@ -1344,9 +1350,9 @@ describe('§16.7 normalizeState from a 2.0.0 state', () => {
   });
   it('resolveRound and startNextRound accept a 2.0.0 state transparently', () => {
     const r = res(v20(), 'fireball', 'dodge');
-    expect(r.state.rulesVersion).toBe('2.1.0');
+    expect(r.state.rulesVersion).toBe('2.2.0');
     expect(v(r.state).options).toEqual({ mode: 'standard', turnSeconds: null });
-    expect(startRnd(r.state).state.rulesVersion).toBe('2.1.0');
+    expect(startRnd(r.state).state.rulesVersion).toBe('2.2.0');
   });
   it('a 2.0.0 state in a hazard arena has no warning state at normalisation time', () => {
     const s = v20();

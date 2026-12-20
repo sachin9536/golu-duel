@@ -53,6 +53,7 @@ function makePort() {
       });
     },
     tauntSend: () => Promise.resolve({ ok: true }),
+    catPet: () => Promise.resolve({ ok: true }),
     rematchRequest: never,
     matchForfeit: never,
   };

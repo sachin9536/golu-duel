@@ -122,14 +122,14 @@ These are starting balance values. Keep them in typed configuration so they can 
 
 - Applied by Water Surge.
 - Lasts until the end of the target's next round resolution or until consumed by Lightning Bolt, whichever happens first.
-- Lightning Bolt against a Soaked target deals +5 damage and consumes Soaked.
+- Lightning against a Soaked target deals +5 damage (Shock combo, §17.1) and consumes Soaked.
 
 **Frozen**
 
 - Applied by Ice Shard.
 - Lasts through the target's next action resolution.
 - The target cannot use Dodge while Frozen.
-- Fireball against a Frozen target receives +25% damage and removes Frozen.
+- Fireball against a Frozen target deals +5 flat damage (Melt combo, §17.1) and removes Frozen.
 - Frozen does not prevent ordinary attacks or other actions.
 
 **Cursed**
@@ -141,9 +141,9 @@ These are starting balance values. Keep them in typed configuration so they can 
 
 Only implement these initial interactions:
 
-1. Fireball against Frozen: +25% damage; remove Frozen.
+1. Fireball against Frozen: +5 damage (Melt, §17.1); remove Frozen.
 2. Water Surge: cleanse Burning from the caster and apply Soaked to the target.
-3. Lightning Bolt against Soaked: +5 damage; remove Soaked.
+3. Lightning against Soaked: +5 damage (Shock, §17.1); remove Soaked.
 4. Cursed target receives 50% less healing from the next healing event; then remove Cursed.
 5. Shields absorb damage before health.
 
@@ -194,8 +194,8 @@ All characters use the shared spellbook, have one passive and one signature acti
 ### Stormcaller
 
 - Role: burst damage.
-- Passive: Lightning Bolt gains an additional +2 damage against Soaked targets (in addition to the shared +5).
-- Signature: Chain Spark — cost 4 mana, 22 lightning damage (2.1 tuning); if the target is Soaked, consume Soaked and deal +5, 3-round cooldown.
+- Passive (v1, replaced by Charged Energy in §15.3): the "+2 vs Soaked" bonus no longer exists. Only Sunken Shrine's +2 on a Shock remains (§17.1).
+- Signature: Chain Spark — cost 4 mana, 22 lightning damage (2.1 tuning); if the target is Soaked, Shock: consume Soaked and deal +5 (§17.1), 3-round cooldown.
 
 ### Necromancer
 
@@ -232,21 +232,23 @@ All characters use the shared spellbook, have one passive and one signature acti
 
 The exact phrases, triggers and values are listed in `PERSONALIZATION.md`. The v1 combat effects are:
 
-| Phrase / ability                | Type                   | Initial gameplay effect                                                             |
-| ------------------------------- | ---------------------- | ----------------------------------------------------------------------------------- |
-| `pagal wagal ho kya`            | Taunt                  | Cosmetic only                                                                       |
-| `Banka Yadav Attack`            | Ultimate               | 36 damage, costs full ultimate charge                                               |
-| `Lallu Defence Manipulator`     | Defence                | 20 shield for 2 rounds (2.1 tuning); 3 mana; 3-round cooldown                       |
-| `dosto ke sath hu, bahar hu`    | Dodge ability/dialogue | Uses the standard Dodge rules; 2 mana                                               |
-| `beheni pagali hai tumhari`     | Counter reaction       | Dialogue only, triggered after a successful Counterspell                            |
-| `shagun to ladki wala naam hai` | Contextual taunt       | Cosmetic only                                                                       |
-| `bbby billi dila do`            | Summon / utility       | 3 mana; one random small benefit from the configured cat outcomes; 4-round cooldown |
-| `khushi bhut paise wali hai`    | Utility attack         | 6 damage and steal up to 2 mana; 2 mana; 3-round cooldown                           |
-| `birthday bhul gya`             | Taunt                  | Cosmetic only                                                                       |
+| Phrase / ability                | Type                   | Initial gameplay effect                                                                |
+| ------------------------------- | ---------------------- | -------------------------------------------------------------------------------------- |
+| `pagal wagal ho kya`            | Taunt                  | Cosmetic only                                                                          |
+| `Banka Yadav Attack`            | Ultimate               | 36 damage, costs full ultimate charge                                                  |
+| `Lallu Defence Manipulator`     | Defence                | 20 shield for 2 rounds (2.1 tuning); 3 mana; 3-round cooldown                          |
+| `dosto ke sath hu, bahar hu`    | Dodge ability/dialogue | Uses the standard Dodge rules; 2 mana                                                  |
+| `beheni pagali hai tumhari`     | Counter reaction       | Dialogue only, triggered after a successful Counterspell                               |
+| `shagun to ladki wala naam hai` | Contextual taunt       | Cosmetic only                                                                          |
+| `bbby billi dila do`            | Summon / utility       | 3 mana; Savita Billi slashes for 8 (§17.4) and gives one random boon; 4-round cooldown |
+| `khushi bhut paise wali hai`    | Utility attack         | 6 damage and steal up to 2 mana; 2 mana; 3-round cooldown                              |
+| `birthday bhul gya`             | Taunt                  | Cosmetic only                                                                          |
 
 All of these are available equally to both players.
 
 ## 10. Billi summon randomness
+
+> Rules 2.2.0 (§17.4): the summon is now also an 8-damage slash on the opponent (counterable, dodgeable, reflectable). The boon below always applies. The player-facing name is **Savita Billi**; the stable ID stays `billi_summon` and the phrase is unchanged.
 
 - `bbby billi dila do` costs 3 mana and has a 4-round cooldown.
 - The server selects exactly one outcome from the configured outcome list:
@@ -323,7 +325,7 @@ its tests. They do not add new mechanics; they only pin down timing and edge cas
 | `mountain_guard` | Mountain Guard (Earth Guardian)      | signature    |              3 |        3 | no               | no          | –         |
 | `shadow_curse`   | Shadow Curse (Shadow Mage)           | signature    |              3 |        2 | yes              | yes         | yes       |
 | `lallu_defence`  | Lallu Defence Manipulator            | golu special |              3 |        3 | no               | no          | –         |
-| `billi_summon`   | bbby billi dila do                   | golu special |              3 |        4 | no               | no          | –         |
+| `billi_summon`   | bbby billi dila do (Savita Billi)    | golu special |              3 |        4 | yes (2.2.0)      | yes (2.2.0) | yes       |
 | `khushi_steal`   | khushi bhut paise wali hai           | golu special |              2 |        3 | yes              | yes         | yes       |
 | `banka_yadav`    | Banka Yadav Attack                   | ultimate     | 0 (100 charge) |        0 | yes              | **no**      | yes       |
 
@@ -334,7 +336,7 @@ its tests. They do not add new mechanics; they only pin down timing and edge cas
   for the Billi attack reduction. `khushi_steal` is a direct attack.
 - Counterspell can only cancel an action that targets the countering player and is tagged
   counterable. Defensive/self actions (`stone_wall`, `dodge`, `counterspell`,
-  `mountain_guard`, `lallu_defence`, `billi_summon`) never target the opponent, so two
+  `mountain_guard`, `lallu_defence`) never target the opponent, so two
   Counterspells, or a Counterspell against a shield, simply spend their mana.
 
 ### 14.2 Spending, cancelling and cooldowns
@@ -381,8 +383,9 @@ means the effect is still active during round X's resolution and is removed at t
 ### 14.4 Damage, shields and healing details
 
 - Damage formula: `round_half_up(max(0, base × (1 + Σ percentage modifiers) + Σ flat modifiers))`.
-  Example: Pyromancer Fireball on a Frozen target = 18 × 1.25 + 2 = 24.5 → 25.
-  Flat modifiers include passive bonuses (+2 Fireball), Soaked bonuses (+5, Stormcaller +2) and
+  Since 2.2.0 there are no percentage modifiers (Fireball vs Frozen is a flat +5): Pyromancer Fireball on a
+  Frozen target with 2 Heat = 18 + 5 + 2 = 25.
+  Flat modifiers include passive bonuses (+2 Fireball), combo bonuses (+5 each, §17.1) and
   the Billi reduction (−6).
 - Shield instances are tracked separately with their own `expiresAfterRound`. A new instance is
   truncated so the combined total never exceeds 30. Damage is absorbed from the
@@ -476,8 +479,8 @@ v2 matches. All numbers live in `packages/combat-engine/src/config.ts` and are m
   - `magical_eclipse`: ultimate charge gained in this round is doubled (§2.3 step 11). This includes
     prediction charge.
   - `elemental_surge`: attacks of the drawn element deal +4 damage this round.
-  - `chaos_round`: every action that costs mana costs 1 less this round, to a minimum of 1. The
-    prediction surcharge is unchanged.
+  - `chaos_round`: every action that costs mana costs 1 less this round, to a minimum of 1. Predictions
+    are free since 2.2.0 (§17.2).
 
 ### 15.3 Character passives (replace the v1 passives in §7)
 
@@ -534,7 +537,7 @@ Every action has a public category:
   `shadow_curse`.
 - `defence`: `stone_wall`, `dodge`, `counterspell`, `mountain_guard`, `lallu_defence` and
   `spell_reflection`.
-- `utility`: `billi_summon` and `decoy_spell`.
+- `utility`: `billi_summon` (also an 8-damage slash since 2.2.0, still `utility` for prediction, §17.4) and `decoy_spell`.
 - `ultimate`: `banka_yadav`, every character ultimate, and `fake_ultimate`.
 
 How prediction works:
@@ -542,11 +545,10 @@ How prediction works:
 - **Submitting.** A player may attach an optional prediction (one category) to their locked action. It is
   hidden exactly like the action and revealed at resolution.
 - **Availability.** A prediction is allowed only when `predictionReadyOnRound ≤ round`.
-- **Cost.** It costs 1 extra mana, deducted with the action at step 3; validation requires
-  action cost + 1 ≤ mana.
-- **Correct guess.** If the guess matches the opponent's action category, the predictor gains +2 mana
+- **Cost.** ~~1 extra mana~~ Free since 2.2.0 (Free Read, §17.2).
+- **Correct guess.** If the guess matches the opponent's action category, the predictor gains ~~+2~~ +1 mana (2.2.0)
   (step 8, cap 10) and +10 ultimate charge (step 11, cap 100).
-- **Wrong or foiled guess.** Prediction is unavailable next round (`predictionReadyOnRound = R + 2`).
+- **Wrong or foiled guess.** ~~Prediction is unavailable next round~~ No penalty and no lockout since 2.2.0 (§17.2).
 - **Both players.** If both players predict, each prediction is evaluated independently.
 - **Combat effect.** A prediction never changes damage, dodges or counters. Its reward is limited to
   resources.
@@ -580,14 +582,14 @@ These pin down points §15.1–§15.7 left open. They add no new mechanics.
    amount actually gained or healed (after the cap, and after Cursed for Healing Spring). Healing Spring consumes
    Cursed without a separate `STATUS_REMOVED` event.
 2. **Chaos Round and prediction.** The effective cost is `max(1, cost − 1)` for every action with a non-zero mana
-   cost; 0-mana ultimates stay free. The +1 prediction surcharge is added on top. Validation requires
-   `effective cost + surcharge ≤ mana`, otherwise `insufficient_mana`. A prediction attempted while
+   cost; 0-mana ultimates stay free. The prediction surcharge is 0 since 2.2.0. Validation requires
+   `effective cost ≤ mana`, otherwise `insufficient_mana`. A prediction attempted while
    `predictionReadyOnRound > round`, or with an unknown category, is `prediction_unavailable`.
 3. **Fake Ultimate.** It needs a full (100) bar to be chosen but spends nothing (`requiresCharge`). The drain
    (up to 2, limited by the victim's mana) and the gain (up to 2, limited by the caster's room) are independent.
    A `FAKE_ULTIMATE_REVEALED` event is always emitted, with `punished: false` and zero amounts when it fails.
 4. **Decoy Spell.** The 8 shield is granted in step 4 (defensive setup), so it already protects in the cast round.
-   The foiled prediction still costs its surcharge and counts as wrong (lockout). A decoy foils the opponent's
+   The foiled prediction counts as wrong (no reward; no lockout since 2.2.0). A decoy foils the opponent's
    prediction even if the guess was "utility".
 5. **Spell Reflection.** It reflects only a counterable, non-ultimate direct attack. The reflected attack is
    cancelled entirely (no status, heal, steal or passive progress, Billi Guard not consumed). Reflected damage is
@@ -611,12 +613,12 @@ These pin down points §15.1–§15.7 left open. They add no new mechanics.
     Titan's Bulwark, before the 30 cap. Sunken Shrine's +2 is added to the Soaked bonus modifier of every Soaked
     bonus (including Thunder God).
 12. **Passive and event modifiers on ultimates.** Every direct attack ultimate receives arena, event and passive
-    flat modifiers, including Elusive and Frozen Focus. Fireball's +25% against Frozen stays Fireball-only.
+    flat modifiers, including Elusive and Frozen Focus. Fireball's Melt (+5 vs Frozen, §17.1) stays Fireball-only.
 13. **Magical Eclipse.** The multiplier doubles the damage-based charge and the prediction charge before the 100
     cap. `PREDICTION_RESOLVED.chargeGained` is the amount actually added after the cap.
 14. **Prediction timing.** The mana reward is applied in step 8 (after mana steal and fake-ultimate drain), the
     charge reward in step 11, and `PREDICTION_RESOLVED` is emitted in step 11 after `ULTIMATE_CHARGED`. A wrong or
-    foiled guess sets `predictionReadyOnRound = R + 1 + lockoutRounds`. A prediction does not expire or change when
+    foiled guess sets `predictionReadyOnRound = R + 1 + lockoutRounds` (`lockoutRounds` is 0 since 2.2.0, so the field is left unchanged). A prediction does not expire or change when
     the match ends.
 15. **Elusive Presence.** Every successful Dodge refunds 1 mana in step 8 and sets `elusiveRound = R + 1`. The
     +4 applies to her direct attacks in that round, ultimates included.
@@ -697,12 +699,12 @@ matches. All numbers live in `packages/combat-engine/src/config.ts` and `arenas.
 
 - Combos apply to any direct attack of the element (signatures and ultimates included). The bonus is evaluated
   against the target's statuses in the pre-damage snapshot. It is a flat modifier with source `combo`.
-  - **Overload:** a Lightning attack against a Burning target deals +4 and consumes Burning.
-  - **Shatter:** an Ice attack against a Soaked target deals +4 and consumes Soaked (Frozen is still applied).
-  - **Steam:** a Water attack against a Burning target deals +3 and removes the target's Burning (in addition to
+  - **Overload:** a Lightning attack against a Burning target deals +5 (2.2.0; was +4) and consumes Burning.
+  - **Shatter:** an Ice attack against a Soaked target deals +5 (2.2.0; was +4) and consumes Soaked (Frozen is still applied).
+  - **Steam:** a Water attack against a Burning target deals +5 (2.2.0; was +3) and removes the target's Burning (in addition to
     Water Surge's caster cleanse).
-- The existing Lightning-vs-Soaked +5 and Fireball-vs-Frozen +25% remain; if several apply, all apply.
-- Event: `COMBO_TRIGGERED { attacker, target, combo: 'overload' | 'shatter' | 'steam', bonus }`.
+- Since 2.2.0 Fireball-vs-Frozen (Melt) and Lightning-vs-Soaked (Shock) are combos too, all worth +5 (§17.1); if several apply, all apply.
+- Event: `COMBO_TRIGGERED { attacker, target, combo: 'melt' | 'shock' | 'overload' | 'shatter' | 'steam', bonus }`.
 
 ### 16.5 Sudden death
 
@@ -725,7 +727,7 @@ matches. All numbers live in `packages/combat-engine/src/config.ts` and `arenas.
 
 ### 16.7 Version
 
-- `RULES_VERSION = '2.1.0'`. Older states normalise with no hazard warning and no sudden death.
+- `RULES_VERSION = '2.1.0'` (now `'2.2.0'`, §17). Older states normalise with no hazard warning and no sudden death.
 
 ### 16.8 Clarifications
 
@@ -764,3 +766,103 @@ matches. All numbers live in `packages/combat-engine/src/config.ts` and `arenas.
 11. **Quick mode.** Starting and maximum health are 60, so Unbreakable's 30-health threshold is unchanged. Heals
     clamp at 60. Quick mode doubles only damage-based charge (the divisor becomes 1); the Magical Eclipse
     multiplier still stacks on top.
+
+## 17. Rules version 2.2.0 — uniform combos, Free Read, Overdrive, Savita Billi's slash, awards
+
+Version 2.2.0 extends §16. Where this section conflicts with earlier sections, **this section wins** for 2.2
+matches. `RULES_VERSION = '2.2.0'`. `normalizeState` upgrades older states (adds `overdrive: false`, the new stat
+counters, and drops any prediction lockout still pending from a 2.1 state). No database column or migration is
+needed: awards are computed from the final engine state, which the server already persists.
+
+### 17.1 Uniform +5 combos
+
+- Every element combo is a flat **+5** (`COMBO_BONUS` in `config.ts`; `COMBOS` lists them). All five emit
+  `COMBO_TRIGGERED { attacker, target, combo, bonus: 5 }` and consume the required status of the target:
+
+| Combo      | Attack               | Target status | Consumes |
+| ---------- | -------------------- | ------------- | -------- |
+| `melt`     | Fireball only        | Frozen        | Frozen   |
+| `shock`    | any Lightning attack | Soaked        | Soaked   |
+| `overload` | any Lightning attack | Burning       | Burning  |
+| `shatter`  | any Ice attack       | Soaked        | Soaked   |
+| `steam`    | any Water attack     | Burning       | Burning  |
+
+- Fireball's old +25% is gone (no percentage modifiers remain; `DamageModifier` still allows `percent` only so
+  old stored events deserialise). Thunder God's old +8 vs Soaked is now the uniform +5. Melt stays Fireball-only
+  (Flame Burst and Inferno get none).
+- Shock keeps one extra: Sunken Shrine's "+2 larger Soaked bonus" is a separate modifier (source `soaked_bonus`,
+  value 2) added when Shock triggers. The old Stormcaller "+2 vs Soaked" no longer exists (Charged Energy replaced
+  it in 2.0.0). Passives (Frozen Focus +3 etc.), arena and event bonuses are separate and stack.
+- A target that is both Soaked and Burning takes Shock and Overload together from a Lightning attack (+10).
+- As before, a combo requires the attack to resolve (not dodged, countered or reflected).
+
+### 17.2 Free Read
+
+- A prediction costs **no extra mana** (`PREDICTION.surcharge = 0`; `MANA_SPENT.predictionSurcharge` is always 0).
+- Correct guess: **+1 mana** (cap 10, step 8) and **+10 ultimate charge** (step 11; Magical Eclipse still doubles
+  it). `stats.correctGuesses` increases.
+- Wrong or foiled guess: nothing is lost and there is **no lockout** (`PREDICTION.lockoutRounds = 0`;
+  `predictionReadyOnRound` stays unchanged, so prediction is available every round). `PREDICTION_RESOLVED` is
+  still emitted with the `correct` flag (and `foiledByDecoy`).
+- Decoy Spell still makes any guess fail, even a right one, and still grants its 8 shield (step 4). Its text says
+  so. A Decoy is therefore only worth playing when you expect a guess, since guessing is free.
+
+### 17.3 Overdrive
+
+- At the start of each round (`startNextRound`), after the base +2 regeneration, a player whose health is at most
+  `floor(maxHealth × 0.25)` (25 standard, 15 quick; `OVERDRIVE` in `config.ts`) gains **+1 extra mana** (cap 10).
+- The player is flagged `overdrive: true` in the public player state (and `CombatantView.overdrive`) for that
+  round; the flag is recomputed at every round start (false otherwise).
+- Event: `OVERDRIVE { player, manaGained, manaAfter, round }` is emitted once per triggering player each round,
+  even when the cap leaves `manaGained` at 0. `stats.overdriveRounds` increases.
+- Ordering: `ROUND_STARTED` (base regen only), `OVERDRIVE`, then the round event (`ROUND_EVENT`, Mana Storm's
+  `EVENT_EFFECT`), then the hazard. Overdrive is judged on the health at the start of the round, before the hazard
+  or Healing Spring of that round. Mana Storm applies after Overdrive and is capped at 10 like any gain.
+
+### 17.4 Savita Billi's slash
+
+- The player-facing name is **Savita Billi** (stable ID `billi_summon`; the phrase `bbby billi dila do` is
+  unchanged). Cost 3 mana, cooldown 4.
+- It is now a **direct attack on the opponent** dealing **8** damage (`BILLI_SLASH_DAMAGE`): counterable,
+  dodgeable (Shadow Feint rules do not apply), reflectable (Spell Reflection returns 50% = 4, through shields).
+  Element `none`: no arena or surge bonus, no status. Billi Guard and shields mitigate it like any attack.
+- The boon is unchanged and **always applies, even when the slash is dodged, countered or reflected**: one random
+  outcome of heal 8 / shield 10 for 2 rounds / Billi Guard (reduce the opponent's next direct attack by 6).
+- Category stays `utility` for prediction: a guess of `attack` against Savita Billi is wrong. (It still does not
+  count as a defence for Fake Ultimate.)
+- Randomness: still exactly one `nextInt(3)` draw per summon in step 4, in player order, regardless of the slash
+  outcome (draw order is unchanged from 2.1).
+- Event: `BILLI_SUMMONED { player, outcome, baseDamage: 8, slash: 'landed' | 'dodged' | 'countered' |
+'reflected', slashLanded, totalDamage }` stays at its step-4 position; the slash fields are final (they describe
+  the attack's fate). On `landed`, a normal `DAMAGE_DEALT` (actionId `billi_summon`) follows. Events stored by older
+  matches lack the slash fields.
+- Interactions: a Counterspell aimed at Savita Billi now succeeds (the boon is kept). Dodge is no longer wasted
+  against it. Elusive Presence refunds and Rising Flames-style passives are unaffected (no element).
+
+### 17.5 Per-match stats and awards
+
+- `PlayerState.stats` gains: `damageBlocked` (shield absorption incl. Burning ticks and hazards, plus the full
+  would-be damage of attacks avoided by the defender's Dodge, Counterspell or Spell Reflection), `damageReflected`
+  (health damage dealt back by Spell Reflection), `correctGuesses`, `billiSummons`, `billiHealing`,
+  `defenceActionsPlayed` (public category `defence`), `minHealthReached` (starts at max health) and
+  `overdriveRounds`. `manaStolen` and `damageDealt` already existed.
+- `computeAwards(stats, outcome)` (`@golu/shared`) returns 0-3 awards `{ id, title, subtitle, slot, value }`. Only
+  awards that actually happened are given: the winner must be **strictly** ahead and above zero; ties give none.
+  - `biggest_scam` "Biggest Scam": highest `damageBlocked + damageReflected + manaStolen`.
+  - `brain_read` "Brain Read": most `correctGuesses`.
+  - `savitas_favorite` "Savita Billi's Favorite": most `billiSummons`.
+  - `zero_chill` "Zero Chill": strictly most `damageDealt` AND strictly fewest `defenceActionsPlayed`.
+  - `clutch_survivor` "Clutch Survivor": the winner's `minHealthReached <= 15`, or the winner had
+    `overdriveRounds > 0`. Never for a loser or a draw.
+  - More than three: kept in the order clutch_survivor, brain_read, biggest_scam, savitas_favorite, zero_chill.
+- The server adds `awards` and `matchStats` to the match view and `awards` plus per-player `stats` to match
+  summaries and details (computed from the persisted final state; nothing new is stored).
+
+### 17.6 Damage preview helper
+
+- `previewAttack(state, playerIndex, actionId)` (`@golu/combat-engine`) is a pure function over public state
+  (opponent statuses, arena, round event, the player's own passive progress, the target's public Billi Guard). It
+  returns the effective damage of a lone, unmitigated hit plus a breakdown (`combo`, `comboLabel`, `comboBonus`,
+  `arenaBonus`, `eventBonus`, `passiveBonus`, `guardReduction`, `consumes`) or `null` for actions that do not
+  target the opponent. It shares one code path (`computeHit`) with `resolveRound`, and tests assert exact parity.
+  Shields, Dodge, Counterspell and Reflection are intentionally not modelled.

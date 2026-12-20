@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
-import { ACTION_CATEGORIES, PREDICTION, type ActionCategory } from '@golu/combat-engine';
+import { ACTION_CATEGORIES, type ActionCategory } from '@golu/combat-engine';
 import { CATEGORY_DISPLAY } from '@golu/shared';
+import { FREE_READ_COPY } from './guess';
 import { cssVars } from './cssVars';
 
 /**
@@ -10,14 +11,11 @@ import { cssVars } from './cssVars';
  */
 export function GuessModal({
   actionName,
-  cost,
   busy,
   onPick,
   onBack,
 }: {
   actionName: string;
-  /** Total mana with the surcharge. */
-  cost: number;
   busy: boolean;
   onPick: (category: ActionCategory | null) => void;
   onBack: () => void;
@@ -53,10 +51,10 @@ export function GuessModal({
           </span>
           <div>
             <h2 id="bm-guess-title" className="bm-guess__title">
-              Guess their move?
+              Free Read: guess their move?
             </h2>
             <p className="bm-guess__sub" data-testid="prediction-status">
-              Locking in {actionName}. Guess costs +{PREDICTION.surcharge} mana ({cost} total).
+              {FREE_READ_COPY.status(actionName)}
             </p>
           </div>
         </div>
@@ -83,8 +81,7 @@ export function GuessModal({
           ))}
         </div>
         <p className="bm-guess__rule" data-testid="prediction-reason">
-          Right: +{PREDICTION.manaReward} mana and +{PREDICTION.chargeReward} charge. Wrong: no
-          guess next round.
+          {FREE_READ_COPY.reward}
         </p>
         <div className="bm-guess__foot">
           <button

@@ -142,6 +142,7 @@ export function fakeClient(over: Partial<GameClient> = {}): GameClient {
     setReady: vi.fn(() => ok(view)),
     submitAction: vi.fn(() => ok({ duplicate: false, view })),
     sendTaunt: vi.fn(() => ok(undefined)),
+    petCat: vi.fn(() => ok(undefined)),
     requestRematch: vi.fn(() => ok(view)),
     forfeit: vi.fn(() => ok(view)),
     ...over,

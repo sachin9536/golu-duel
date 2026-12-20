@@ -25,6 +25,22 @@ import {
   type CatRig,
 } from './catArt';
 import { catCuesForStep, type CatReaction } from './catReactions';
+import { CatBubbles, clawStrokes, petHearts } from './catFx';
+import { SpeechGate, speechCuesForStep, type SpeechTrigger } from './catSpeech';
+import {
+  barrierPoint,
+  overshootPoint,
+  pawEndPose,
+  pawPose,
+  pawTiming,
+  phaseAt,
+  returnPose,
+  type PawGeom,
+  type PawPose,
+  type SlashOutcome,
+} from './pawSlashSpec';
+import { SoulLayer } from './soulFx';
+import { IDLE_QUIRKS, canFidget, isWaiting, moodOf, soulCuesForStep } from './soulSpec';
 import {
   decoyEffect,
   eventEffect,
@@ -40,6 +56,7 @@ import { eventBanner, eventKey } from './roundEventSpec';
 import { playUltimate } from './ultimateFx';
 import { buildSpellCard } from './cardArt';
 import {
+  other,
   passiveLabel,
   type PlanItem,
   type ResolutionPlan,
@@ -114,6 +131,7 @@ interface SideNode {
   rig: WizardRig;
   shield: ShieldNode | null;
   cat: CatRig;
+  soul: SoulLayer;
   statuses: Map<StatusId, StatusVisual>;
   ko: boolean;
 }
@@ -146,6 +164,14 @@ export class ArenaScene extends Phaser.Scene {
   private announcedEvent = '';
   private resolving = false;
   private dead = false;
+  private bubbles!: CatBubbles;
+  private readonly speech = new SpeechGate();
+  private readonly catTasks = new Set<Promise<void>>();
+  private planningKey = '';
+  private planningSince = 0;
+  private nextChatterAt = 0;
+  private chatterSide: Side = 'left';
+  private lastPurrSfx = 0;
   private readonly pending = new Set<() => void>();
   private readonly realTimers = new Set<ReturnType<typeof setTimeout>>();
   private ctx!: ArenaCtx;
@@ -165,6 +191,7 @@ export class ArenaScene extends Phaser.Scene {
     this.hazardOmen = new HazardOmen(this);
     if (this.pendingTall !== null) this.applyLayout(this.pendingTall);
     this.fx = new Fx(this);
+    this.bubbles = new CatBubbles(this);
     this.dimRect = this.add
       .rectangle(ARENA_W / 2, ARENA_H / 2, 1200, 700, 0x05020f, 1)
       .setAlpha(0)
@@ -191,13 +218,32 @@ export class ArenaScene extends Phaser.Scene {
     this.backdrop.update(time, animate);
     this.eventAmbient.update(time);
     this.hazardOmen.update(time);
-    for (const node of Object.values(this.nodes)) {
+    const phase = this.model?.phase ?? '';
+    const fidgeting = this.model !== null && !this.dead;
+    for (const side of ['left', 'right'] as const) {
+      const node = this.nodes[side];
+      if (!node) continue;
       updateWizardIdle(node.rig, time, animate && !node.ko);
       updateCat(node.cat, time, animate);
+      const waiting =
+        fidgeting && this.model && isWaiting(phase, this.resolving, this.model[side].locked);
+      node.soul.update(time, animate, {
+        fidget: canFidget(phase, this.resolving, node.ko),
+        waitMs: waiting ? time - this.planningSince : null,
+      });
       for (const s of node.statuses.values()) s.update?.(time);
       if (node.shield && animate) {
         const pulse = 1 + Math.sin(time / 420) * 0.015;
         node.shield.c.setScale(pulse);
+      }
+    }
+    this.bubbles.follow();
+    if (this.model && phase === 'planning' && !this.resolving) {
+      if (this.nextChatterAt === 0) this.nextChatterAt = time + 30_000;
+      if (time >= this.nextChatterAt) {
+        this.nextChatterAt = time + 45_000 + ((time / 7) % 30_000);
+        this.chatterSide = other(this.chatterSide);
+        this.say(this.chatterSide, 'idle');
       }
     }
   }
@@ -212,6 +258,7 @@ export class ArenaScene extends Phaser.Scene {
       const node = this.nodes[side];
       if (!node) continue;
       this.rebuildStatuses(side, node, this.model[side].statuses);
+      this.syncSoul(node, this.model[side]);
     }
     this.eventAmbient.setEvent(this.model.roundEvent, !reduced);
     this.hazardOmen.setOmen(this.omenFor(this.model), !reduced);
@@ -229,6 +276,15 @@ export class ArenaScene extends Phaser.Scene {
       this.eventAmbient.setEvent(model.roundEvent, !this.reduced);
     }
     this.hazardOmen.setOmen(this.omenFor(model), !this.reduced);
+    if (model.phase === 'planning' && !this.resolving) {
+      const key = String(model.round);
+      if (key !== this.planningKey) {
+        this.planningKey = key;
+        this.planningSince = this.time.now;
+      }
+    } else if (model.phase !== 'planning') {
+      this.planningKey = '';
+    }
     if (model.phase === 'planning' && model.round !== this.bannerRound && !this.resolving) {
       this.bannerRound = model.round;
       void this.roundSequence(model);
@@ -387,6 +443,7 @@ export class ArenaScene extends Phaser.Scene {
 
   private async settle(): Promise<void> {
     this.setTimeScale(1);
+    while (this.catTasks.size > 0) await Promise.all([...this.catTasks]);
     const cam = this.cameras.main;
     if (!this.reduced && (Math.abs(cam.zoom - 1) > 0.001 || this.dimRect.alpha > 0)) {
       await this.resetCamera(260);
@@ -719,7 +776,9 @@ export class ArenaScene extends Phaser.Scene {
         destroyCat(node.cat);
         node.cat = this.placeCat(side, m.catSkin);
       }
+      if (!this.resolving) this.resetCat(side, node);
       this.resetPose(side, node, m);
+      this.syncSoul(node, m);
       this.setShield(side, m.hasShield, m.golden, false);
       this.setBilli(side, m.billi);
       node.cat.sad = m.defeated;
@@ -728,6 +787,8 @@ export class ArenaScene extends Phaser.Scene {
   }
 
   private destroyNode(node: SideNode): void {
+    this.bubbles.clear();
+    node.soul.destroy();
     for (const s of node.statuses.values()) s.destroy();
     node.statuses.clear();
     node.shield?.c.destroy();
@@ -745,6 +806,15 @@ export class ArenaScene extends Phaser.Scene {
       rig,
       shield: null,
       cat: this.placeCat(side, this.model?.[side].catSkin ?? 'classic'),
+      soul: new SoulLayer(
+        this,
+        this.fx,
+        rig,
+        this.bx(side),
+        dirOf(side),
+        side === 'left' ? 11 : 29,
+        IDLE_QUIRKS[id].id,
+      ),
       statuses: new Map(),
       ko: false,
     };
@@ -770,13 +840,117 @@ export class ArenaScene extends Phaser.Scene {
     armFrontPose.setAngle(0);
     node.rig.staffG.setAngle(0);
     node.ko = m.defeated;
-    if (m.defeated) {
-      root
-        .setAngle(dirOf(side) * -80)
-        .setAlpha(0.85)
-        .setPosition(this.bx(side) + dirOf(side) * 90, GROUND_Y + 10);
+    node.rig.headG.setAngle(0);
+    if (m.defeated) this.applySlump(side, node);
+    else if (m.victor) {
+      armFrontPose.setAngle(-100);
+      node.rig.staffG.setAngle(80);
     }
     this.restoreTint(node);
+  }
+
+  /** Dramatic defeat: knocked back, kneeling in a heap with the head hanging. */
+  private applySlump(side: Side, node: SideNode): void {
+    const dir = dirOf(side);
+    node.rig.root
+      .setAngle(dir * -26)
+      .setAlpha(0.9)
+      .setPosition(this.bx(side) + dir * 56, GROUND_Y + 12);
+    node.rig.fx.setScale(1, 0.9);
+    node.rig.headG.setAngle(34);
+    node.rig.armFrontPose.setAngle(34);
+    node.rig.staffG.setAngle(-30);
+  }
+
+  private syncSoul(node: SideNode, m: ArenaSideModel): void {
+    node.soul.setState(
+      {
+        overdrive: m.overdrive,
+        mood: moodOf({
+          frozen: m.statuses.includes('frozen'),
+          overdrive: m.overdrive,
+          health: m.health,
+          defeated: m.defeated,
+        }),
+        victor: m.victor,
+        defeated: m.defeated,
+      },
+      this.reduced,
+    );
+  }
+
+  // ---------------------------------------------------------------- cat extras
+
+  private catHome(side: Side): { x: number; y: number } {
+    return {
+      x: this.bx(side) + dirOf(side) * CAT_OFFSET[this.tall ? 'tall' : 'wide'],
+      y: GROUND_Y + 2,
+    };
+  }
+
+  private resetCat(side: Side, node: SideNode): void {
+    const h = this.catHome(side);
+    const dir = dirOf(side);
+    node.cat.root
+      .setPosition(h.x, h.y)
+      .setAngle(0)
+      .setScale(dir * CAT_SCALE, CAT_SCALE)
+      .setDepth(11);
+  }
+
+  /** Cat positions in world units, for the DOM tap targets. */
+  getCatSpots(): Array<{ side: Side; x: number; y: number; busy: boolean }> {
+    return (['left', 'right'] as const).flatMap((side) => {
+      const node = this.nodes[side];
+      return node
+        ? [{ side, x: node.cat.root.x, y: node.cat.root.y - 30, busy: this.resolving }]
+        : [];
+    });
+  }
+
+  /** Cosmetic petting: purr squish, closed eyes, hearts. No gameplay effect. */
+  petCat(side: Side): void {
+    const node = this.nodes[side];
+    if (!node || this.dead) return;
+    const now = this.time.now;
+    node.cat.lastActiveMs = now;
+    node.cat.purrUntil = now + (this.reduced ? 1200 : 1800);
+    petHearts(this.fx, node.cat, this.reduced);
+    if (!this.reduced)
+      this.tweens.add({
+        targets: node.cat.hop,
+        scaleX: 1.1,
+        scaleY: 0.88,
+        duration: 120,
+        yoyo: true,
+        repeat: 2,
+        onComplete: () => {
+          node.cat.hop.setScale(1);
+        },
+      });
+    const real = performance.now();
+    if (real - this.lastPurrSfx > 900) {
+      this.lastPurrSfx = real;
+      this.onSfx('cat_purr');
+    }
+    this.say(side, 'petted');
+  }
+
+  private say(side: Side, trigger: SpeechTrigger): void {
+    const node = this.nodes[side];
+    if (!node || this.dead) return;
+    const line = this.speech.request(trigger, performance.now());
+    if (line) this.bubbles.show(node.cat, line, this.reduced);
+  }
+
+  /** Cat remarks and wizard comic reactions prompted by a step (both motion and Calm modes). */
+  private personality(step: VisualStep): void {
+    for (const cue of soulCuesForStep(step))
+      this.nodes[cue.side]?.soul.react(cue.cue, this.reduced);
+    for (const cue of speechCuesForStep(step)) {
+      if (this.speech.busy(performance.now())) break;
+      this.say(cue.side, cue.trigger);
+    }
   }
 
   // ---------------------------------------------------------------- statuses
@@ -1087,6 +1261,167 @@ export class ArenaScene extends Phaser.Scene {
     else if (reaction === 'celebrate') this.onSfx('cat_meow');
   }
 
+  private setOverdrive(side: Side): void {
+    const node = this.nodes[side];
+    if (!node) return;
+    node.soul.setState({ ...node.soul.current, overdrive: true }, this.reduced);
+  }
+
+  /**
+   * Savita Billi's paw-slash: the cat leaps across the arena, claws the opponent's face (or
+   * whiffs / bounces off, depending on the server's outcome), then hops home in the background
+   * and pops its boon at its owner. Timing and poses come from pawSlashSpec.ts.
+   */
+  private async pawSlash(side: Side, outcome: SlashOutcome, dur: number): Promise<void> {
+    const node = this.nodes[side];
+    const victimSide = other(side);
+    const victim = this.nodes[victimSide];
+    if (!node) return;
+    const dir = dirOf(side);
+    const cat = node.cat;
+    const geom: PawGeom = {
+      home: this.catHome(side),
+      face: { x: this.bx(victimSide), y: GROUND_Y - 112 },
+      dir,
+    };
+    const timing = pawTiming(dur);
+    const apply = (p: PawPose): void => {
+      cat.root
+        .setPosition(p.x, p.y)
+        .setAngle(p.angle * dir)
+        .setScale(dir * CAT_SCALE * p.sx, CAT_SCALE * p.sy);
+    };
+    cat.lastActiveMs = this.time.now;
+    cat.root.setDepth(45);
+    this.onSfx('billi');
+    let lastPhase = 'crouch';
+    const onPhase = (phase: string): void => {
+      if (phase === 'leap') {
+        this.fx.burst(geom.home.x, geom.home.y, {
+          tint: [0xffe2b8, 0xffffff],
+          count: 6,
+          speed: [20, 90],
+          life: 380,
+          scale: [0.7, 0],
+          blend: 'NORMAL',
+          angle: [-170, -10],
+        });
+      } else if (phase === 'slash') {
+        this.pawSlashImpact(victimSide, outcome, geom, timing.slashMs);
+        if (outcome === 'dodged' && victim)
+          void this.stepDodge(victimSide, timing.slashMs + timing.reactMs);
+      } else if (phase === 'react' && outcome === 'dodged') {
+        const o = overshootPoint(geom);
+        for (let i = 0; i < 4; i += 1)
+          this.fx.burst(o.x - dir * i * 12, GROUND_Y + 2, {
+            tint: 0xdfeeea,
+            count: 1,
+            speed: [10, 40],
+            life: 520,
+            scale: [0.8, 2],
+            alpha: [0.6, 0],
+            blend: 'NORMAL',
+            angle: [-170, -10],
+          });
+      }
+    };
+    const proxy = { t: 0 };
+    await this.tw({
+      targets: proxy,
+      t: 1,
+      duration: timing.totalMs,
+      ease: 'Linear',
+      onUpdate: () => {
+        const ph = phaseAt(proxy.t).phase;
+        if (ph !== lastPhase) {
+          lastPhase = ph;
+          onPhase(ph);
+        }
+        apply(pawPose(outcome, geom, proxy.t));
+      },
+    });
+    const end = pawEndPose(outcome, geom);
+    const task = this.returnCat(side, end, geom, timing.returnMs, dur);
+    this.catTasks.add(task);
+    void task.finally(() => {
+      this.catTasks.delete(task);
+    });
+  }
+
+  /** Claws / bonk / whoosh at the moment the cat reaches the opponent. */
+  private pawSlashImpact(
+    victimSide: Side,
+    outcome: SlashOutcome,
+    geom: PawGeom,
+    slashMs: number,
+  ): void {
+    const victim = this.nodes[victimSide];
+    if (outcome === 'landed') {
+      void clawStrokes(this, this.fx, geom.face, geom.dir, slashMs, false, (i) => {
+        if (i === 0) {
+          this.onSfx('cat_hiss');
+          this.ctx.shake(110, 0.005);
+        }
+        if (victim)
+          this.tweens.add({
+            targets: victim.rig.headG,
+            angle: (i % 2 === 0 ? 1 : -1) * 9,
+            duration: 70,
+            yoyo: true,
+            onComplete: () => {
+              victim.rig.headG.setAngle(0);
+            },
+          });
+      });
+      return;
+    }
+    if (outcome === 'dodged') {
+      this.onSfx('dodge');
+      return;
+    }
+    const b = barrierPoint(geom);
+    const color = outcome === 'reflected' ? 0xbfeaff : 0xff8fc8;
+    this.fx.ring(b.x + geom.dir * 16, b.y - 22, color, 1.8, 420, { depth: 46 });
+    this.fx.burst(b.x + geom.dir * 16, b.y - 22, {
+      tex: TEX.spark,
+      tint: [color, 0xffffff],
+      count: 10,
+      speed: [50, 170],
+      life: 420,
+      scale: [0.6, 0],
+    });
+    this.ctx.shake(100, 0.004);
+  }
+
+  /** The cat hops back to its owner, then pops the boon (heal / shield / guard) as before. */
+  private async returnCat(
+    side: Side,
+    from: PawPose,
+    geom: PawGeom,
+    returnMs: number,
+    stepMs: number,
+  ): Promise<void> {
+    const node = this.nodes[side];
+    if (!node) return;
+    const dir = geom.dir;
+    const proxy = { u: 0 };
+    await this.tw({
+      targets: proxy,
+      u: 1,
+      duration: Math.max(120, returnMs),
+      ease: 'Linear',
+      onUpdate: () => {
+        const p = returnPose(from, geom.home, proxy.u);
+        node.cat.root
+          .setPosition(p.x, p.y)
+          .setAngle(p.angle * dir)
+          .setScale(dir * CAT_SCALE * p.sx, CAT_SCALE * p.sy);
+      },
+    });
+    this.resetCat(side, node);
+    await this.summonBilli(side, Math.max(500, stepMs * 0.55));
+  }
+
   private async summonBilli(side: Side, dur: number): Promise<void> {
     const node = this.nodes[side];
     if (!node) return;
@@ -1151,6 +1486,7 @@ export class ArenaScene extends Phaser.Scene {
       this.fx.float(p.x, p.y - dy, text, { color, size, still: true, holdMs: 600 });
     };
     for (const cue of catCuesForStep(step)) this.catReact(cue.side, cue.reaction);
+    this.personality(step);
     switch (step.kind) {
       case 'reveal':
         void this.revealReduced(step, budget.take(420));
@@ -1185,6 +1521,14 @@ export class ArenaScene extends Phaser.Scene {
         break;
       case 'billi':
         this.setBilli(step.side, true);
+        if (step.slash) {
+          this.catReact(step.side, 'power_up');
+          if (step.slash === 'landed') float(other(step.side), 'SLASH!', '#ff9ad0', 34, 100);
+          else if (step.slash === 'dodged') float(other(step.side), 'MISS', '#7fe0c4');
+        }
+        break;
+      case 'overdrive':
+        this.setOverdrive(step.side);
         break;
       case 'dodge':
         float(step.side, 'MISS', '#7fe0c4');
@@ -1291,8 +1635,9 @@ export class ArenaScene extends Phaser.Scene {
         const node = this.nodes[step.side];
         if (node) {
           node.ko = true;
-          node.rig.root.setAlpha(0.8).setAngle(dirOf(step.side) * -80);
+          this.applySlump(step.side, node);
           this.restoreTint(node);
+          node.soul.setState({ ...node.soul.current, defeated: true }, true);
         }
         if (!step.draw || step.side === 'left')
           void this.banner(step.draw ? 'DRAW!' : 'K.O.!', {
@@ -1336,6 +1681,7 @@ export class ArenaScene extends Phaser.Scene {
   private async runStep(item: PlanItem): Promise<void> {
     const { step, durationMs: dur } = item;
     for (const cue of catCuesForStep(step)) this.catReact(cue.side, cue.reaction);
+    this.personality(step);
     switch (step.kind) {
       case 'reveal':
         return this.stepReveal(step, dur);
@@ -1373,7 +1719,12 @@ export class ArenaScene extends Phaser.Scene {
         return healEffect(this.ctx, step.side, step.drainFrom, dur);
       }
       case 'billi':
-        return this.summonBilli(step.side, dur);
+        return step.slash
+          ? this.pawSlash(step.side, step.slash, dur)
+          : this.summonBilli(step.side, dur);
+      case 'overdrive':
+        this.setOverdrive(step.side);
+        return this.wait(dur);
       case 'coins':
         return coinsEffect(this.ctx, step.from, step.to, dur).then(() => {
           const b = this.bodyPoint(step.to);
@@ -1817,14 +2168,24 @@ export class ArenaScene extends Phaser.Scene {
     await this.hitStop(hitStopMs(dmg, step.big));
     const knock = step.big ? 46 : Math.min(30, 12 + dmg);
     void this.tw({ targets: node.rig.headG, angle: -dir * -12, duration: dur * 0.2, yoyo: true });
+    const heavy = step.heavy === true;
     await this.tw({
       targets: body,
       x: -knock,
-      scaleX: 1.14,
-      scaleY: 0.84,
+      scaleX: heavy ? 1.32 : 1.14,
+      scaleY: heavy ? 0.7 : 0.84,
       duration: dur * 0.22,
       ease: 'Quad.easeOut',
     });
+    if (heavy)
+      await this.tw({
+        targets: body,
+        x: -knock * 0.6,
+        scaleX: 0.9,
+        scaleY: 1.18,
+        duration: dur * 0.14,
+        ease: 'Quad.easeOut',
+      });
     await this.tw({
       targets: body,
       x: 0,
@@ -1875,13 +2236,14 @@ export class ArenaScene extends Phaser.Scene {
     });
     await this.tw({
       targets: root,
-      angle: dir * -(360 + 80),
-      x: this.bx(side) + dir * 90,
-      alpha: 0.85,
+      angle: dir * -(360 + 26),
+      x: this.bx(side) + dir * 56,
+      alpha: 0.9,
       duration: dur * 0.9,
       ease: 'Cubic.easeOut',
     });
-    root.setAngle(dir * -80).setPosition(this.bx(side) + dir * 90, GROUND_Y + 10);
+    this.applySlump(side, node);
+    node.soul.setState({ ...node.soul.current, defeated: true }, this.reduced);
     this.fx.burst(root.x, GROUND_Y + 10, {
       tint: 0xb8b4c8,
       count: 8,

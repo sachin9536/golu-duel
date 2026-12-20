@@ -39,6 +39,7 @@ export interface SocketPort {
   playerReady: (p: PlayerReadyPayload) => Promise<AckResponse<MatchView>>;
   actionSubmit: (p: ActionSubmitPayload) => Promise<AckResponse<ActionAck>>;
   tauntSend: (p: TauntSendPayload) => Promise<AckResponse>;
+  catPet: (p: MatchRefPayload) => Promise<AckResponse>;
   rematchRequest: (p: MatchRefPayload) => Promise<AckResponse<MatchView>>;
   matchForfeit: (p: MatchRefPayload) => Promise<AckResponse<MatchView>>;
 }
@@ -75,6 +76,7 @@ export function createSocketPort(): SocketPort {
       socket.on('round:resolved', h['round:resolved']);
       socket.on('dialogue:triggered', h['dialogue:triggered']);
       socket.on('taunt:received', h['taunt:received']);
+      socket.on('cat:petted', h['cat:petted']);
       socket.on('match:finished', h['match:finished']);
       socket.on('player:disconnected', h['player:disconnected']);
       socket.on('player:reconnected', h['player:reconnected']);
@@ -95,6 +97,7 @@ export function createSocketPort(): SocketPort {
     playerReady: (p) => t().emitWithAck('player:ready', p),
     actionSubmit: (p) => t().emitWithAck('action:submit', p),
     tauntSend: (p) => t().emitWithAck('taunt:send', p),
+    catPet: (p) => t().emitWithAck('cat:pet', p),
     rematchRequest: (p) => t().emitWithAck('match:rematch-request', p),
     matchForfeit: (p) => t().emitWithAck('match:forfeit', p),
   };

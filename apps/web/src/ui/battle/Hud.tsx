@@ -3,6 +3,7 @@ import { LIMITS } from '@golu/combat-engine';
 import {
   CHARACTER_DISPLAY,
   HAZARD_DISPLAY,
+  OVERDRIVE_DISPLAY,
   ROUND_EVENT_DISPLAY,
   STATUS_DISPLAY,
   SUDDEN_DEATH_DISPLAY,
@@ -65,7 +66,7 @@ function SlimBar({
 
 /**
  * Slim fighter bar: portrait, name, HP, mana and ultimate only. Status glyphs are small
- * indicators; everything else (passives, guess state, Billi) lives in the info sheet.
+ * indicators; everything else (passives, guess state, Savita Billi) lives in the info sheet.
  */
 export function HudFighter({
   player,
@@ -129,6 +130,17 @@ export function HudFighter({
               <span aria-hidden="true">🛡</span>
               <b data-testid={`shield-${player.slot}`}>{c.shield}</b>
               <span className="sr-only"> shield</span>
+            </span>
+          )}
+          {c?.overdrive === true && (
+            <span
+              className="bm-fighter__overdrive"
+              data-testid={`overdrive-${player.slot}`}
+              style={cssVars({ '--chip': OVERDRIVE_DISPLAY.color })}
+              aria-label={`${OVERDRIVE_DISPLAY.name}: +1 mana each round`}
+            >
+              <span aria-hidden="true">{OVERDRIVE_DISPLAY.glyph}</span>
+              <span aria-hidden="true">OVERDRIVE (+1 MANA)</span>
             </span>
           )}
           {c && c.statuses.length > 0 && (

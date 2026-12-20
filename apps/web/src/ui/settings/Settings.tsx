@@ -331,7 +331,7 @@ export function Settings() {
 
       <Frame title="Cat companion" label="Cat companion" tone="arcane">
         <div className="field">
-          <span id="catskin-label">Billi's look</span>
+          <span id="catskin-label">Savita Billi's look</span>
           <div
             className="catskins"
             role="radiogroup"
@@ -361,7 +361,7 @@ export function Settings() {
                     <i className="catskin__ear catskin__ear--r" />
                     <i className="catskin__face" />
                   </span>
-                  <span className="catskin__name">{d.name.replace(' Billi', '')}</span>
+                  <span className="catskin__name">{d.name.replace(' Savita Billi', '')}</span>
                 </button>
               );
             })}

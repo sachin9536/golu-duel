@@ -5,7 +5,9 @@ import {
   ARENA_DISPLAY,
   CAT_SKIN_DISPLAY,
   CHARACTER_DISPLAY,
+  BILLI_SLASH_DISPLAY,
   COMBO_DISPLAY,
+  OVERDRIVE_DISPLAY,
   HAZARD_CADENCE_TEXT,
   HAZARD_DISPLAY,
   MODE_DISPLAY,
@@ -23,6 +25,7 @@ import {
 } from '@golu/shared';
 import { otherPlayer } from '../../state/reducer';
 import { cssVars } from './cssVars';
+import { FREE_READ_COPY } from './guess';
 
 /** Rounds until the next event round after `round` (0 if `round` itself is one). */
 export function roundsUntilNextEvent(round: number): number {
@@ -219,7 +222,7 @@ export function InfoSheet({
             )}
             <p data-testid="event-next">{nextText}</p>
           </Section>
-          <Section title="Passives and guesses" glyph="✨" testId="info-passives">
+          <Section title="Passives, guesses and Overdrive" glyph="✨" testId="info-passives">
             <ul className="bm-info__list">
               {view.players.map((p) =>
                 p?.combat ? (
@@ -227,28 +230,41 @@ export function InfoSheet({
                 ) : null,
               )}
             </ul>
+            <p data-testid="info-free-read">
+              <strong>
+                <span aria-hidden="true">🎯 </span>
+                {FREE_READ_COPY.name}.
+              </strong>{' '}
+              {FREE_READ_COPY.rule}
+            </p>
+            <p data-testid="info-overdrive">
+              <strong>
+                <span aria-hidden="true">{OVERDRIVE_DISPLAY.glyph} </span>
+                {OVERDRIVE_DISPLAY.name}.
+              </strong>{' '}
+              {OVERDRIVE_DISPLAY.summary}
+            </p>
             <ul className="bm-info__list">
-              {view.players.map((p) => {
-                if (!p?.combat) return null;
-                const ready = p.combat.predictionReadyOnRound <= round;
-                return (
+              {view.players.map((p) =>
+                p?.combat?.overdrive === true ? (
                   <li
                     key={p.slot}
                     className="bm-info__row"
-                    data-testid={`prediction-state-${p.slot}`}
-                    data-ready={ready}
+                    data-testid={`overdrive-state-${p.slot}`}
                   >
-                    <span aria-hidden="true">🎯</span>
-                    <span>
-                      {p.displayName}:{' '}
-                      {ready
-                        ? 'guess ready'
-                        : `guess back in round ${p.combat.predictionReadyOnRound}`}
-                    </span>
+                    <span aria-hidden="true">{OVERDRIVE_DISPLAY.glyph}</span>
+                    <span>{p.displayName}: Overdrive (+1 mana each round)</span>
                   </li>
-                );
-              })}
+                ) : null,
+              )}
             </ul>
+            <p data-testid="info-billi-slash">
+              <strong>
+                <span aria-hidden="true">🐱 </span>
+                {BILLI_SLASH_DISPLAY.name}.
+              </strong>{' '}
+              {BILLI_SLASH_DISPLAY.summary}
+            </p>
             {view.players.some((p) => p?.combat?.billiCompanion) && (
               <ul className="bm-info__list">
                 {view.players.map((p) =>
@@ -262,7 +278,7 @@ export function InfoSheet({
                     >
                       <span aria-hidden="true">🐱</span>
                       <span>
-                        {p.displayName}: Billi{p.combat.billiGuard ? ' on guard' : ''}
+                        {p.displayName}: Savita Billi{p.combat.billiGuard ? ' on guard' : ''}
                       </span>
                     </li>
                   ) : null,

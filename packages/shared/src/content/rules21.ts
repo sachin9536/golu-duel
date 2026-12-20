@@ -92,6 +92,18 @@ export interface ComboDisplay {
 }
 
 export const COMBO_DISPLAY: Readonly<Record<ComboId, ComboDisplay>> = {
+  melt: {
+    name: 'Melt',
+    glyph: '🔥',
+    color: '#ff8a3d',
+    rule: `Fireball against a Frozen target: +${COMBOS.melt.bonus} damage and the target thaws.`,
+  },
+  shock: {
+    name: 'Shock',
+    glyph: '⚡',
+    color: '#ffe94d',
+    rule: `Lightning against a Soaked target: +${COMBOS.shock.bonus} damage and the Soaked is consumed.`,
+  },
   overload: {
     name: 'Overload',
     glyph: '💥',

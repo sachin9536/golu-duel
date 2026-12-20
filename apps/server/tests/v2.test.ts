@@ -79,7 +79,7 @@ describe('arena', () => {
     expect(started.arena.id).toBe(view.arena.id);
     expect((await matchRow(view.matchId))?.stateJson).toMatchObject({
       arenaId: view.arena.id,
-      rulesVersion: '2.1.0',
+      rulesVersion: '2.2.0',
     });
   });
 
@@ -185,7 +185,7 @@ describe('prediction', () => {
     );
     expect(reveal).toMatchObject({ prediction: 'utility' });
     const spent = resolved.resolution.events.find((e) => e.type === 'MANA_SPENT' && e.player === 0);
-    expect(spent).toMatchObject({ predictionSurcharge: 1 });
+    expect(spent).toMatchObject({ predictionSurcharge: 0 });
     expect(resolved.resolution.events.some((e) => e.type === 'PREDICTION_RESOLVED')).toBe(true);
     // The next round's view no longer carries the old prediction.
     expect(resolved.view.yourLockedPrediction).toBeNull();
@@ -213,7 +213,7 @@ describe('prediction', () => {
     await editState(matchId, (s) => {
       const players = s.players as Array<Record<string, unknown>>;
       if (players[1]) players[1].predictionReadyOnRound = 5;
-      if (players[1]) players[1].mana = 2;
+      if (players[1]) players[1].mana = 1;
     });
     expect(await bob.submit(matchId, 1, 'dodge', randomUUID(), 'attack')).toMatchObject({
       ok: false,
@@ -223,12 +223,18 @@ describe('prediction', () => {
       const players = s.players as Array<Record<string, unknown>>;
       if (players[1]) players[1].predictionReadyOnRound = 1;
     });
-    // 2 mana covers the 2-mana Dodge but not Dodge plus the 1-mana prediction surcharge.
+    // Free Read: a guess costs no extra mana, so 1 mana cannot cover the 2-mana Dodge with or without it.
     expect(await bob.submit(matchId, 1, 'dodge', randomUUID(), 'attack')).toMatchObject({
       ok: false,
       error: { code: 'action_rejected', reason: 'insufficient_mana' },
     });
-    expect(await bob.submit(matchId, 1, 'dodge', randomUUID())).toMatchObject({ ok: true });
+    await editState(matchId, (s) => {
+      const players = s.players as Array<Record<string, unknown>>;
+      if (players[1]) players[1].mana = 2;
+    });
+    expect(await bob.submit(matchId, 1, 'dodge', randomUUID(), 'attack')).toMatchObject({
+      ok: true,
+    });
   });
 
   it('rejects an invalid prediction category at the schema boundary', async () => {
@@ -286,7 +292,7 @@ describe('v1 to v2 continuation', () => {
     const resolved = await alice.waitFor('round:resolved');
     expect(resolved.resolution.events.some((e) => e.type === 'ATTACK_DODGED')).toBe(true);
     const state = (await matchRow(matchId))?.stateJson as MatchState;
-    expect(state).toMatchObject({ rulesVersion: '2.1.0', arenaId: 'moonlit_plains', round: 2 });
+    expect(state).toMatchObject({ rulesVersion: '2.2.0', arenaId: 'moonlit_plains', round: 2 });
     expect(state.players[0].passive).toBeDefined();
 
     // A finished v1 match is also readable (history/detail use the same parse path).

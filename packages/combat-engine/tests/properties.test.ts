@@ -537,8 +537,12 @@ describe('property: event consistency (7)', () => {
               LIMITS.maxMana,
               s.res.state.players[p].mana + LIMITS.manaRegenPerRound,
             );
+            const overdrive =
+              s.res.state.players[p].health <= Math.floor(s.res.state.maxHealth * 0.25) ? 1 : 0;
             const storm = s.next.state.roundEvent?.id === 'mana_storm' ? 2 : 0;
-            expect(s.next.state.players[p].mana).toBe(Math.min(LIMITS.maxMana, regen + storm));
+            expect(s.next.state.players[p].mana).toBe(
+              Math.min(LIMITS.maxMana, Math.min(LIMITS.maxMana, regen + overdrive) + storm),
+            );
           }
         }
       }),
@@ -714,7 +718,7 @@ function checkV2Invariants(state: MatchState): void {
     expect(pl.passive.stacks).toBeLessThanOrEqual(3);
     expect(Number.isInteger(pl.health + pl.mana + pl.ultimateCharge)).toBe(true);
   }
-  expect(state.rulesVersion).toBe('2.1.0');
+  expect(state.rulesVersion).toBe('2.2.0');
 }
 
 describe('property: rules 2.0.0', () => {

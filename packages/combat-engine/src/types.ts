@@ -117,6 +117,22 @@ export interface PlayerStats {
   manaStolen: number;
   successfulDodges: number;
   successfulCounters: number;
+  /** Shield absorption plus the damage of attacks avoided by Dodge, Counterspell or Reflection (§17.5). */
+  damageBlocked: number;
+  /** Health damage dealt back by Spell Reflection. */
+  damageReflected: number;
+  /** Predictions that were correct. */
+  correctGuesses: number;
+  /** Savita Billi summons played. */
+  billiSummons: number;
+  /** Health actually healed by Savita Billi. */
+  billiHealing: number;
+  /** Actions of public category 'defence' played. */
+  defenceActionsPlayed: number;
+  /** Lowest health reached (starts at max health). */
+  minHealthReached: number;
+  /** Rounds in which Overdrive was active at round start. */
+  overdriveRounds: number;
   actionCounts: Partial<Record<ActionId, number>>;
 }
 
@@ -147,6 +163,8 @@ export interface PlayerState {
   passive: PlayerPassiveState;
   /** Prediction may be attached on rounds >= this value (COMBAT_RULES §15.5). */
   predictionReadyOnRound: number;
+  /** Public: Overdrive is active this round (health <= 25% of max at round start; §17.3). */
+  overdrive: boolean;
   /** Actions this player may submit (signature, ultimate, Banka Yadav and 7 picks; COMBAT_RULES §16.2). */
   loadout: ActionId[];
   stats: PlayerStats;
@@ -181,7 +199,7 @@ export interface HazardEffect {
   status: StatusId | null;
 }
 
-export type ComboId = 'overload' | 'shatter' | 'steam';
+export type ComboId = 'melt' | 'shock' | 'overload' | 'shatter' | 'steam';
 
 export interface MatchState {
   rulesVersion: string;
@@ -291,7 +309,18 @@ export type CombatEvent =
       shieldTotal: number;
     }
   | { type: 'DODGE_PREPARED'; player: PlayerIndex }
-  | { type: 'BILLI_SUMMONED'; player: PlayerIndex; outcome: BilliOutcome }
+  | {
+      type: 'BILLI_SUMMONED';
+      player: PlayerIndex;
+      outcome: BilliOutcome;
+      /** Rules 2.2.0+ (absent in events stored by older matches). Slash damage before modifiers (8). */
+      baseDamage?: number;
+      /** What happened to the claw attack on the opponent (the buff always applies). */
+      slash?: 'landed' | 'dodged' | 'countered' | 'reflected';
+      slashLanded?: boolean;
+      /** Damage of the landed slash before shields (0 unless it landed). */
+      totalDamage?: number;
+    }
   | { type: 'BILLI_GUARD_SET'; player: PlayerIndex }
   | {
       type: 'COUNTERSPELL_SUCCESS';
@@ -354,6 +383,7 @@ export type CombatEvent =
   | { type: 'ULTIMATE_READY'; player: PlayerIndex }
   | { type: 'MATCH_ENDED'; outcome: MatchOutcome }
   | { type: 'ROUND_STARTED'; round: number; manaGained: [number, number] }
+  | { type: 'OVERDRIVE'; player: PlayerIndex; manaGained: number; manaAfter: number; round: number }
   | { type: 'ROUND_EVENT'; round: number; event: RoundEvent }
   | { type: 'HAZARD_WARNING'; hazardId: HazardId; onRound: number }
   | { type: 'HAZARD_TRIGGERED'; hazardId: HazardId; round: number; effects: HazardEffect[] }

@@ -15,6 +15,7 @@ import { roundEventsOf } from '../battle/matchStats';
 import { CharacterArt } from '../common/CharacterArt';
 import { GameButton } from '../common/GameButton';
 import { Icon } from '../common/Icon';
+import { AwardsPanel } from '../result/AwardsPanel';
 
 type Tab = 'matches' | 'leaderboard';
 
@@ -138,6 +139,7 @@ function MatchDetailView({ id, onBack }: { id: string; onBack: () => void }) {
               ))}
             </ul>
           )}
+          <AwardsPanel awards={detail.awards} names={[a, b]} viewerSlot={null} />
           <ul className="stat-list timeline-stats">
             {detail.players.map((p) => (
               <li key={p.slot}>

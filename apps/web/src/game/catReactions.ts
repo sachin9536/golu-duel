@@ -109,7 +109,8 @@ export function catCuesForStep(step: VisualStep): CatCue[] {
     case 'prediction':
       return step.correct ? [{ side: step.side, reaction: 'cheer' }] : [];
     case 'billi':
-      return [{ side: step.side, reaction: 'power_up' }];
+      // The paw-slash plays its own power-up when the cat is back home.
+      return step.slash ? [] : [{ side: step.side, reaction: 'power_up' }];
     case 'victory':
       return [
         { side: step.side, reaction: 'celebrate' },

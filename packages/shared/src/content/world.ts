@@ -101,7 +101,7 @@ export const ARENA_DISPLAY: Readonly<Record<ArenaId, ArenaDisplay>> = {
   sunken_shrine: {
     name: 'Sunken Shrine',
     flavour: 'Water drips from every stone, and everything is a little damp.',
-    modifiers: ['Water attacks +3 damage', 'Soaked bonus +2 larger'],
+    modifiers: ['Water attacks +3 damage', 'Shock (Lightning vs Soaked) +2 larger'],
     glyph: '🌊',
     color: '#3fa7ff',
   },
@@ -223,11 +223,11 @@ export type CatSkin = (typeof CAT_SKINS)[number];
 export const DEFAULT_CAT_SKIN: CatSkin = 'classic';
 
 export const CAT_SKIN_DISPLAY: Readonly<Record<CatSkin, { name: string; color: string }>> = {
-  classic: { name: 'Classic Billi', color: '#f0a040' },
-  royal: { name: 'Royal Billi', color: '#ffd24a' },
-  shadow: { name: 'Shadow Billi', color: '#8d5cff' },
-  fire: { name: 'Fire Billi', color: '#ff6a3d' },
-  frost: { name: 'Frost Billi', color: '#8fdcff' },
+  classic: { name: 'Classic Savita Billi', color: '#f0a040' },
+  royal: { name: 'Royal Savita Billi', color: '#ffd24a' },
+  shadow: { name: 'Shadow Savita Billi', color: '#8d5cff' },
+  fire: { name: 'Fire Savita Billi', color: '#ff6a3d' },
+  frost: { name: 'Frost Savita Billi', color: '#8fdcff' },
 };
 
 export function isCatSkin(v: unknown): v is CatSkin {

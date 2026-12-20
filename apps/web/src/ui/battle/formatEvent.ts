@@ -9,6 +9,7 @@ import type {
 import {
   ACTION_DISPLAY,
   BILLI_OUTCOME_DISPLAY,
+  BILLI_SLASH_DISPLAY,
   CATEGORY_DISPLAY,
   COMBO_DISPLAY,
   HAZARD_DISPLAY,
@@ -33,7 +34,7 @@ export type PlayerNames = readonly [string, string];
 
 const MODIFIER_LABEL: Record<Extract<DamageModifier, { kind: 'flat' }>['source'], string> = {
   soaked_bonus: 'Soaked bonus',
-  billi_guard: 'Billi guard',
+  billi_guard: 'Savita Billi guard',
   arena: 'arena bonus',
   round_event: 'round event',
   rising_flames: 'Rising Flames',
@@ -49,7 +50,7 @@ export function formatModifier(m: DamageModifier): string {
     return `${p >= 0 ? '+' : '−'}${Math.abs(p)}% Frozen bonus`;
   }
   const abs = Math.abs(m.value);
-  if (m.source === 'billi_guard') return `Billi guard −${abs}`;
+  if (m.source === 'billi_guard') return `Savita Billi guard −${abs}`;
   return `${m.value >= 0 ? '+' : '−'}${abs} ${MODIFIER_LABEL[m.source]}`;
 }
 
@@ -83,7 +84,7 @@ export function formatEvent(e: CombatEvent, names: PlayerNames): LogLine {
       };
     case 'MANA_SPENT':
       return {
-        text: `${n(e.player)} spent ${e.amount} mana for ${act(e.actionId)}${e.predictionSurcharge > 0 ? ` (incl. ${e.predictionSurcharge} for the guess)` : ''} (${e.manaAfter} left)`,
+        text: `${n(e.player)} spent ${e.amount} mana for ${act(e.actionId)} (${e.manaAfter} left)`,
         tone: 'info',
         minor: true,
       };
@@ -104,15 +105,19 @@ export function formatEvent(e: CombatEvent, names: PlayerNames): LogLine {
     }
     case 'DODGE_PREPARED':
       return { text: `${n(e.player)} prepares to Dodge`, tone: 'defence', minor: true };
-    case 'BILLI_SUMMONED':
-      return {
-        text: `${n(e.player)}: ${BILLI_OUTCOME_DISPLAY[e.outcome]}`,
-        tone: 'defence',
-        minor: false,
-      };
+    case 'BILLI_SUMMONED': {
+      const boon = `${n(e.player)}: ${BILLI_OUTCOME_DISPLAY[e.outcome]}`;
+      // Rules 2.2.0 events carry the slash outcome; older stored events only have the boon.
+      if (e.slash === undefined) return { text: boon, tone: 'defence', minor: false };
+      const slash =
+        e.slash === 'landed'
+          ? `${BILLI_SLASH_DISPLAY.slash.landed}${e.totalDamage !== undefined && e.totalDamage > 0 ? ` ${e.totalDamage} damage` : ''}`
+          : BILLI_SLASH_DISPLAY.slash[e.slash];
+      return { text: `${boon}. ${slash}`, tone: 'defence', minor: false };
+    }
     case 'BILLI_GUARD_SET':
       return {
-        text: `Billi will weaken the next attack against ${n(e.player)}`,
+        text: `Savita Billi will weaken the next attack against ${n(e.player)}`,
         tone: 'defence',
         minor: true,
       };
@@ -152,7 +157,7 @@ export function formatEvent(e: CombatEvent, names: PlayerNames): LogLine {
     }
     case 'BILLI_GUARD_CONSUMED':
       return {
-        text: `Billi guard −${e.reducedBy} on the attack against ${n(e.player)}`,
+        text: `Savita Billi guard −${e.reducedBy} on the attack against ${n(e.player)}`,
         tone: 'defence',
         minor: false,
       };
@@ -229,6 +234,12 @@ export function formatEvent(e: CombatEvent, names: PlayerNames): LogLine {
         tone: 'info',
         minor: true,
       };
+    case 'OVERDRIVE':
+      return {
+        text: `${n(e.player)} is in Overdrive (+${e.manaGained} mana)`,
+        tone: 'info',
+        minor: false,
+      };
     case 'ROUND_EVENT':
       return {
         text: `Round ${e.round} event: ${roundEventTitle(e.event)} — ${ROUND_EVENT_DISPLAY[e.event.id].description}`,
@@ -256,8 +267,8 @@ export function formatEvent(e: CombatEvent, names: PlayerNames): LogLine {
       }
       return {
         text: e.foiledByDecoy
-          ? `${n(e.player)}'s guess (${guessed}) was foiled by a Decoy Spell — guessing is off until round ${e.readyOnRound}`
-          : `${n(e.player)} guessed ${guessed} but it was ${actual} — guessing is off until round ${e.readyOnRound}`,
+          ? `${n(e.player)}'s guess (${guessed}) was foiled by a Decoy Spell (nothing lost)`
+          : `${n(e.player)} guessed ${guessed} but it was ${actual} (nothing lost)`,
         tone: 'info',
         minor: false,
       };
@@ -314,7 +325,7 @@ export function formatEvent(e: CombatEvent, names: PlayerNames): LogLine {
     case 'COMBO_TRIGGERED': {
       const c = COMBO_DISPLAY[e.combo];
       return {
-        text: `${c.glyph} ${c.name}! ${n(e.attacker)}'s combo hit ${n(e.target)} for +${e.bonus}`,
+        text: `${c.glyph} ${c.name} combo! ${n(e.attacker)}'s hit on ${n(e.target)} gets +${e.bonus} damage`,
         tone: 'damage',
         minor: false,
       };

@@ -2,13 +2,13 @@ import { fireEvent, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { CombatEvent } from '@golu/combat-engine';
 import { Battle } from '../src/ui/battle/Battle';
-import { guessEligibility } from '../src/ui/battle/guess';
+import { FREE_READ_COPY } from '../src/ui/battle/guess';
 import { hapticForEvents } from '../src/ui/battle/hapticCues';
 import { secondsLeft } from '../src/ui/battle/useCountdown';
 import { battlePhaseOf } from '../src/state/battlePhase';
 import { appReducer, battlePhase, createInitialState, type AppState } from '../src/state/reducer';
 import { BIG_HIT_DAMAGE, haptic, vibrationEnabled } from '../src/lib/haptics';
-import { authedState, combatant, makeResolution, makeView, player, renderApp } from './fixtures';
+import { authedState, makeResolution, makeView, player, renderApp } from './fixtures';
 
 vi.mock('../src/game/phaserArena', () => ({
   createArenaController: () => Promise.reject(new Error('no webgl in tests')),
@@ -113,50 +113,16 @@ describe('banner queue (reducer)', () => {
   });
 });
 
-describe('guess eligibility', () => {
-  it('offers the guess when ready and mana covers card + 1', () => {
-    expect(guessEligibility(makeView(), 2)).toEqual({ offer: true, cost: 3 });
-  });
-
-  it('does not offer on lockout (guess on cooldown)', () => {
-    const view = makeView({
-      round: 2,
-      players: [
-        player(1, { combat: combatant('pyromancer', { predictionReadyOnRound: 4 }) }),
-        player(2),
-      ],
-    });
-    const e = guessEligibility(view, 2);
-    expect(e.offer).toBe(false);
-    if (!e.offer) {
-      expect(e.reason).toBe('cooldown');
-      expect(e.toast).toBe('Guess on cooldown, back in round 4');
-    }
-  });
-
-  it('does not offer when mana cannot cover cost + 1, but does at exactly cost + 1', () => {
-    const poor = makeView({
-      players: [player(1, { combat: combatant('pyromancer', { mana: 2 }) }), player(2)],
-    });
-    const e = guessEligibility(poor, 2);
-    expect(e.offer).toBe(false);
-    if (!e.offer) expect(e.toast).toBe('Not enough mana to guess');
-    const exact = makeView({
-      players: [player(1, { combat: combatant('pyromancer', { mana: 3 }) }), player(2)],
-    });
-    expect(guessEligibility(exact, 2).offer).toBe(true);
-  });
-
-  it('lockout wins over mana as the stated reason', () => {
-    const view = makeView({
-      round: 1,
-      players: [
-        player(1, { combat: combatant('pyromancer', { mana: 0, predictionReadyOnRound: 3 }) }),
-        player(2),
-      ],
-    });
-    const e = guessEligibility(view, 2);
-    expect(!e.offer && e.reason).toBe('cooldown');
+describe('Free Read copy', () => {
+  it('states the free guess and its reward, with no penalty or lockout wording', () => {
+    expect(FREE_READ_COPY.status('Fireball')).toBe(
+      'Locking in Fireball. Free Read: guessing is free.',
+    );
+    expect(FREE_READ_COPY.reward).toBe(
+      'Correct: +1 mana, +10 ultimate charge. Wrong: nothing lost.',
+    );
+    expect(FREE_READ_COPY.rule).toContain('no lockout');
+    expect(`${FREE_READ_COPY.status('x')}${FREE_READ_COPY.reward}`).not.toMatch(/cost|mana\)/i);
   });
 });
 

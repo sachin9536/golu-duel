@@ -102,6 +102,14 @@ export const outbound = {
       op.emit('taunt:received', payload);
     },
   }),
+  catPetted: (matchId: string, payload: P<'cat:petted'>): Outbound => ({
+    target: { match: matchId },
+    event: 'cat:petted',
+    payload,
+    send: (op) => {
+      op.emit('cat:petted', payload);
+    },
+  }),
   matchFinished: (userId: string, payload: P<'match:finished'>): Outbound => ({
     target: { user: userId },
     event: 'match:finished',

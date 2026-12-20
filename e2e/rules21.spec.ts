@@ -2,7 +2,7 @@ import { expect, test, type BrowserContext, type Page } from '@playwright/test';
 import { expireActiveDeadline, login, pickAndLock, readyUp, roundText } from './helpers.js';
 
 // Rules 2.1.0 through the real UI, on one 30-second-timer match:
-// (a) the guess window appears only when eligible and sends the action with the prediction;
+// (a) the guess window (Free Read) opens after every Lock In and sends the action with the prediction;
 // (b) the opponent never sees the guess, nor (during setup) the other player's spellbook;
 // (c) a round nobody locks in is auto-hesitated by the server timer (deadline moved into the past
 //     in the *_test database, so the test does not wait 30 real seconds).
@@ -74,7 +74,7 @@ test('timer match setup: options reach the joiner, the spellbook stays private',
   await expect(a.getByTestId('turn-timer')).toBeVisible();
 });
 
-test('(a)(b) guess window when eligible sends the prediction; the opponent never sees it', async () => {
+test('(a)(b) guess window sends the prediction; the opponent never sees it', async () => {
   await expect(a.getByTestId('battle-screen')).toHaveAttribute('data-timer', 'true');
   await a.getByTestId('action-fireball').click();
   await a.getByTestId('lock-in').click();
@@ -104,13 +104,16 @@ test('(a)(b) guess window when eligible sends the prediction; the opponent never
   await expect(a.getByTestId('log-entry').filter({ hasText: /guess/i }).first()).toBeAttached();
 });
 
-test('(a) no guess window while the guess is on cooldown: the action is sent at once', async () => {
+test('(a) Free Read: no lockout after a wrong guess, the guess window opens again at once', async () => {
   await expect(a.getByTestId('lock-in')).toBeVisible();
   await a.getByTestId('action-fireball').click();
   await a.getByTestId('lock-in').click();
-  await expect(a.getByTestId('prediction-picker')).toHaveCount(0);
+  await expect(a.getByTestId('prediction-picker')).toBeVisible();
+  await expect(a.getByTestId('prediction-picker')).not.toContainText(
+    /cooldown|lockout|not enough/i,
+  );
+  await a.getByTestId('prediction-none').click();
   await expect(a.getByTestId('own-locked')).toBeVisible();
-  await expect(a.getByTestId('banner-info')).toContainText(/cooldown/i);
   const r2 = await roundText(a);
   expect(await pickAndLock(b)).toBe(true);
   await expect.poll(async () => await roundText(a), { timeout: 30_000 }).not.toBe(r2);

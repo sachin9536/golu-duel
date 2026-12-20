@@ -151,8 +151,8 @@ function arenaHit(arena: ArenaId, action: ActionId, event: RoundEvent | null = n
 }
 
 describe('§15 config and categories', () => {
-  it('§15/§16 RULES_VERSION is 2.1.0', () => {
-    expect(RULES_VERSION).toBe('2.1.0');
+  it('§15/§16 RULES_VERSION is 2.2.0', () => {
+    expect(RULES_VERSION).toBe('2.2.0');
   });
 
   it('§15.5 categories are attack, defence, utility, ultimate', () => {
@@ -241,12 +241,12 @@ describe('§15 config and categories', () => {
     expect(ACTIONS.banka_yadav.reflectable).toBe(false);
   });
 
-  it('§15.5 prediction config: surcharge 1, +2 mana, +10 charge, lockout 1 round', () => {
+  it('§17.2 prediction config (Free Read): surcharge 0, +1 mana, +10 charge, no lockout', () => {
     expect(PREDICTION).toMatchObject({
-      surcharge: 1,
-      manaReward: 2,
+      surcharge: 0,
+      manaReward: 1,
       chargeReward: 10,
-      lockoutRounds: 1,
+      lockoutRounds: 0,
     });
   });
 
@@ -288,7 +288,7 @@ describe('§15.1 arenas', () => {
 
   it('§15.1/§15.7 a fresh state has zeroed passives, prediction ready on round 1, no event', () => {
     const s = createInitialState(['pyromancer', 'frost_witch']);
-    expect(s.rulesVersion).toBe('2.1.0');
+    expect(s.rulesVersion).toBe('2.2.0');
     expect(s.roundEvent).toBeNull();
     for (const p of s.players) {
       expect(p.passive).toEqual({ stacks: 0, unbreakableUsed: false, elusiveRound: null });
@@ -736,21 +736,24 @@ describe('§15.2 round events: effects', () => {
     expect(r.state.players[0].mana).toBe(10);
   });
 
-  it('§15.2 chaos_round: the prediction surcharge is unchanged (Fireball 1 + surcharge 1)', () => {
+  it('§15.2 chaos_round: predictions stay free (Fireball 1 + surcharge 0)', () => {
     const s = mk('earth_guardian', 'earth_guardian', { round: 3, event: ev('chaos_round') });
     const r = res(s, act('fireball', 'attack'), 'dodge');
-    expect(evs(r, 'MANA_SPENT').find((e) => e.player === 0)?.amount).toBe(2);
-    expect(evs(r, 'MANA_SPENT').find((e) => e.player === 0)?.predictionSurcharge).toBe(1);
+    expect(evs(r, 'MANA_SPENT').find((e) => e.player === 0)?.amount).toBe(1);
+    expect(evs(r, 'MANA_SPENT').find((e) => e.player === 0)?.predictionSurcharge).toBe(0);
   });
 
-  it('§15.2 chaos_round: validation uses the discounted cost plus the full surcharge', () => {
+  it('§15.2 chaos_round: validation uses the discounted cost and a free prediction', () => {
     const s = mk('earth_guardian', 'earth_guardian', {
       round: 3,
       event: ev('chaos_round'),
       p0: { mana: 1 },
     });
     expect(validateAction(s, 0, act('fireball')).ok).toBe(true);
-    expect(validateAction(s, 0, act('fireball', 'attack'))).toEqual({
+    expect(validateAction(s, 0, act('fireball', 'attack')).ok).toBe(true);
+    const broke = structuredClone(s);
+    broke.players[0].mana = 0;
+    expect(validateAction(broke, 0, act('fireball', 'attack'))).toEqual({
       ok: false,
       reason: 'insufficient_mana',
     });
@@ -882,7 +885,7 @@ describe('§15.3 passives: Frozen Focus (Frost Witch)', () => {
     expect(dmg(res(s, 'frost_prison', 'stone_wall'), 0)?.totalDamage).toBe(13);
   });
 
-  it('§15.3 Frozen Focus: only Ice attacks get the bonus (Fireball vs Frozen is 22.5 -> 23, no +3)', () => {
+  it('§15.3 Frozen Focus: only Ice attacks get the bonus (Fireball vs Frozen is Melt: 18 + 5 = 23, no +3)', () => {
     const s = mk('frost_witch', 'earth_guardian', {
       round: 2,
       p1: { statuses: [status('frozen', 1, 3, 0)] },
@@ -1269,14 +1272,14 @@ describe('§15.4 character ultimates', () => {
     expect(e).toMatchObject({ player: 1, status: 'frozen', expiresAfterRound: 3 });
   });
 
-  it('§15.4 thunder_god deals +8 against Soaked and consumes Soaked (38)', () => {
+  it('§17.1 thunder_god gets the uniform +5 against Soaked and consumes Soaked (35)', () => {
     const s = mk('stormcaller', 'earth_guardian', {
       round: 2,
       p0: { ultimateCharge: 100 },
       p1: { statuses: [status('soaked', 1, 2, 0)] },
     });
     const r = res(s, 'thunder_god', 'stone_wall');
-    expect(dmg(r, 0)?.totalDamage).toBe(38);
+    expect(dmg(r, 0)?.totalDamage).toBe(35);
     expect(hasStatus(r.state.players[1], 'soaked')).toBe(false);
   });
 
@@ -1434,25 +1437,24 @@ describe('§15.5 prediction', () => {
     expect(rejection(() => res(s, act('dodge', 'attack'), 'dodge'))).toBe('prediction_unavailable');
   });
 
-  it('§15.5 prediction costs action + 1 mana: validation boundary', () => {
+  it('§17.2 Free Read: a prediction costs no extra mana (validation boundary)', () => {
     const lo = mk('earth_guardian', 'earth_guardian', { p0: { mana: 2 } });
-    expect(validateAction(lo, 0, act('fireball', 'attack'))).toEqual({
+    expect(validateAction(lo, 0, act('fireball', 'attack')).ok).toBe(true);
+    const under = mk('earth_guardian', 'earth_guardian', { p0: { mana: 1 } });
+    expect(validateAction(under, 0, act('fireball', 'attack'))).toEqual({
       ok: false,
       reason: 'insufficient_mana',
     });
-    expect(validateAction(lo, 0, act('fireball')).ok).toBe(true);
-    const hi = mk('earth_guardian', 'earth_guardian', { p0: { mana: 3 } });
-    expect(validateAction(hi, 0, act('fireball', 'attack')).ok).toBe(true);
   });
 
-  it('§15.5 the surcharge is deducted with the action: MANA_SPENT amount = cost + 1', () => {
+  it('§17.2 no surcharge is deducted: MANA_SPENT amount = cost, surcharge 0', () => {
     const s = mk('earth_guardian', 'earth_guardian');
     const r = res(s, act('fireball', 'defence'), act('fireball'));
     expect(evs(r, 'MANA_SPENT').find((e) => e.player === 0)).toMatchObject({
       actionId: 'fireball',
-      amount: 3,
-      predictionSurcharge: 1,
-      manaAfter: 7,
+      amount: 2,
+      predictionSurcharge: 0,
+      manaAfter: 8,
     });
     expect(evs(r, 'MANA_SPENT').find((e) => e.player === 1)).toMatchObject({
       amount: 2,
@@ -1475,10 +1477,10 @@ describe('§15.5 prediction', () => {
     expect(evs(r, 'PREDICTION_RESOLVED')).toHaveLength(0);
   });
 
-  it('§15.5 a correct guess gives +2 mana and +10 charge', () => {
+  it('§17.2 a correct guess gives +1 mana and +10 charge', () => {
     const s = mk('earth_guardian', 'earth_guardian');
     const r = res(s, act('dodge', 'defence'), 'dodge');
-    expect(r.state.players[0].mana).toBe(9); // 10 - 2 - 1 + 2
+    expect(r.state.players[0].mana).toBe(9); // 10 - 2 + 1
     expect(r.state.players[0].ultimateCharge).toBe(10);
     expect(evs(r, 'PREDICTION_RESOLVED')).toEqual([
       {
@@ -1488,7 +1490,7 @@ describe('§15.5 prediction', () => {
         actual: 'defence',
         correct: true,
         foiledByDecoy: false,
-        manaGained: 2,
+        manaGained: 1,
         chargeGained: 10,
         readyOnRound: 1,
       },
@@ -1514,45 +1516,40 @@ describe('§15.5 prediction', () => {
     }
   });
 
-  it('§15.5 a wrong guess gives no reward and locks prediction out until R + 2', () => {
+  it('§17.2 a wrong guess gives no reward, no penalty and no lockout', () => {
     const s = mk('earth_guardian', 'earth_guardian');
     const r = res(s, act('dodge', 'attack'), 'dodge');
-    expect(r.state.players[0].mana).toBe(7); // 10 - 2 - 1, no reward
+    expect(r.state.players[0].mana).toBe(8); // 10 - 2, no reward and no penalty
     expect(r.state.players[0].ultimateCharge).toBe(0);
-    expect(r.state.players[0].predictionReadyOnRound).toBe(3);
+    expect(r.state.players[0].predictionReadyOnRound).toBe(1);
     expect(evs(r, 'PREDICTION_RESOLVED')[0]).toMatchObject({
       correct: false,
       foiledByDecoy: false,
       manaGained: 0,
       chargeGained: 0,
-      readyOnRound: 3,
+      readyOnRound: 1,
       predicted: 'attack',
       actual: 'defence',
     });
   });
 
-  it('§15.5 lockout: prediction is unavailable next round and available again the round after', () => {
+  it('§17.2 no lockout: prediction is available again the very next round', () => {
     const r1 = res(mk('earth_guardian', 'earth_guardian'), act('dodge', 'attack'), 'dodge');
     const r2s = start(r1.state).state;
     expect(r2s.round).toBe(2);
-    expect(validateAction(r2s, 0, act('dodge', 'attack'))).toEqual({
-      ok: false,
-      reason: 'prediction_unavailable',
-    });
+    expect(validateAction(r2s, 0, act('dodge', 'attack')).ok).toBe(true);
     expect(validateAction(r2s, 1, act('dodge', 'attack')).ok).toBe(true);
-    const r3s = { ...r2s, round: 3 };
-    expect(validateAction(r3s, 0, act('dodge', 'attack')).ok).toBe(true);
   });
 
-  it('§15.5 a wrong guess in round 5 locks out round 6 and re-opens round 7', () => {
+  it('§17.2 a wrong guess in round 5 leaves prediction ready (unchanged)', () => {
     const s = mk('earth_guardian', 'earth_guardian', { round: 5 });
     const r = res(s, act('dodge', 'attack'), 'dodge');
-    expect(r.state.players[0].predictionReadyOnRound).toBe(7);
+    expect(r.state.players[0].predictionReadyOnRound).toBeLessThanOrEqual(6);
   });
 
-  it('§15.5 the wrong guesser still pays the surcharge but no cooldown or cost changes otherwise', () => {
+  it('§17.2 the wrong guesser pays only the action cost and gets no cooldown change', () => {
     const r = res(mk('earth_guardian', 'earth_guardian'), act('stone_wall', 'utility'), 'dodge');
-    expect(r.state.players[0].mana).toBe(7);
+    expect(r.state.players[0].mana).toBe(8);
     expect(r.state.players[0].cooldowns.stone_wall).toBe(3);
   });
 
@@ -1566,26 +1563,26 @@ describe('§15.5 prediction', () => {
     const pr2 = evs(r2, 'PREDICTION_RESOLVED');
     expect(pr2.find((e) => e.player === 0)?.correct).toBe(true);
     expect(pr2.find((e) => e.player === 1)?.correct).toBe(false);
-    expect(r2.state.players[1].predictionReadyOnRound).toBe(3);
+    expect(r2.state.players[1].predictionReadyOnRound).toBe(1);
     expect(r2.state.players[0].predictionReadyOnRound).toBe(1);
   });
 
-  it('§15.5 both players predicting wrongly are both locked out', () => {
+  it('§17.2 both players predicting wrongly are not locked out', () => {
     const r = res(
       mk('earth_guardian', 'earth_guardian'),
       act('dodge', 'ultimate'),
       act('dodge', 'ultimate'),
     );
-    expect(r.state.players[0].predictionReadyOnRound).toBe(3);
-    expect(r.state.players[1].predictionReadyOnRound).toBe(3);
+    expect(r.state.players[0].predictionReadyOnRound).toBe(1);
+    expect(r.state.players[1].predictionReadyOnRound).toBe(1);
   });
 
   it('§15.5 the mana reward is capped at 10', () => {
     const s = mk('earth_guardian', 'earth_guardian', { p1: { mana: 10 } });
-    // P0 spends 0 mana net: predicted action 'banka_yadav' costs charge only; surcharge 1, reward +2.
+    // P0 spends 0 mana net: 'banka_yadav' costs charge only; reward +1 is capped.
     const t = mk('earth_guardian', 'earth_guardian', { p0: { ultimateCharge: 100 } });
     const r = res(t, act('banka_yadav', 'defence'), 'dodge');
-    expect(r.state.players[0].mana).toBe(10); // 10 - 0 - 1 + 2 = 11 -> 10
+    expect(r.state.players[0].mana).toBe(10); // 10 + 1 = 11 -> 10
     expect(s.players[1].mana).toBe(10);
   });
 
@@ -1660,18 +1657,18 @@ describe('§15.6 Decoy Spell', () => {
       foiledByDecoy: true,
       manaGained: 0,
       chargeGained: 0,
-      readyOnRound: 3,
+      readyOnRound: 1,
     });
-    expect(r.state.players[1].mana).toBe(7); // 10 - 2 - 1 surcharge, no reward
+    expect(r.state.players[1].mana).toBe(8); // 10 - 2, no reward, no penalty
     expect(r.state.players[1].ultimateCharge).toBe(0);
-    expect(r.state.players[1].predictionReadyOnRound).toBe(3);
+    expect(r.state.players[1].predictionReadyOnRound).toBe(1);
   });
 
-  it('§15.6 Decoy Spell foils a wrong prediction too (lockout still applies)', () => {
+  it('§15.6 Decoy Spell foils a wrong prediction too (no lockout since 2.2.0)', () => {
     const s = mk('earth_guardian', 'earth_guardian');
     const r = res(s, 'decoy_spell', act('dodge', 'attack'));
     expect(evs(r, 'PREDICTION_RESOLVED')[0]?.foiledByDecoy).toBe(true);
-    expect(r.state.players[1].predictionReadyOnRound).toBe(3);
+    expect(r.state.players[1].predictionReadyOnRound).toBe(1);
   });
 
   it('§15.6 Decoy Spell grants an 8 shield until the end of the next round when it foils a prediction', () => {
@@ -1930,13 +1927,7 @@ describe('§15.6 Spell Reflection', () => {
   });
 
   it('§15.6 Spell Reflection against a non-attack does nothing', () => {
-    for (const o of [
-      'stone_wall',
-      'dodge',
-      'counterspell',
-      'billi_summon',
-      'decoy_spell',
-    ] as const) {
+    for (const o of ['stone_wall', 'dodge', 'counterspell', 'decoy_spell'] as const) {
       const r = res(
         mk('earth_guardian', 'earth_guardian'),
         'spell_reflection',
@@ -1977,11 +1968,11 @@ describe('§15.7 normalizeState', () => {
     return s;
   }
 
-  it('§15.7 sets arenaId moonlit_plains, roundEvent null and rulesVersion 2.1.0', () => {
+  it('§15.7 sets arenaId moonlit_plains, roundEvent null and rulesVersion 2.2.0', () => {
     const n = normalizeState(v1State());
     expect(n.arenaId).toBe('moonlit_plains');
     expect(n.roundEvent).toBeNull();
-    expect(n.rulesVersion).toBe('2.1.0');
+    expect(n.rulesVersion).toBe('2.2.0');
   });
 
   it('§15.7 gives each player zeroed passive progress and predictionReadyOnRound 1', () => {
@@ -2031,7 +2022,8 @@ describe('§15.7 normalizeState', () => {
     expect(n.arenaId).toBe('royal_palace');
     expect(n.roundEvent).toEqual({ id: 'chaos_round', element: null });
     expect(n.players[0].passive.stacks).toBe(2);
-    expect(n.players[0].predictionReadyOnRound).toBe(5);
+    // Pre-2.2 lockouts are clamped away (Free Read, section 17.2): ready by the current round.
+    expect(n.players[0].predictionReadyOnRound).toBe(3);
   });
 
   it('§15.7 a normalised v1 state continues under v2 rules (Rising Flames, prediction, Elusive)', () => {

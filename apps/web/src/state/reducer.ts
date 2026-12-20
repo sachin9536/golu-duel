@@ -46,6 +46,13 @@ export interface LatestResolution {
   resolution: RoundResolutionView;
 }
 
+/** A cosmetic "pet Savita Billi" seen on the wire (both players' pets are echoed). */
+export interface CatPetSignal {
+  seq: number;
+  matchId: string;
+  fromSlot: Slot;
+}
+
 export interface Notice {
   id: number;
   kind: 'error' | 'info';
@@ -75,6 +82,7 @@ export interface AppState {
   bannerSeq: number;
   notice: Notice | null;
   noticeSeq: number;
+  catPet: CatPetSignal | null;
 }
 
 export const MAX_BUBBLES = 6;
@@ -100,6 +108,7 @@ export function createInitialState(settings: UiSettings = DEFAULT_SETTINGS): App
     bannerSeq: 0,
     notice: null,
     noticeSeq: 0,
+    catPet: null,
   };
 }
 
@@ -118,6 +127,7 @@ export type AppAction =
   | { type: 'opponent/locked'; matchId: string; round: number }
   | { type: 'dialogue/line'; matchId: string; round: number; line: DialogueLine }
   | { type: 'taunt/received'; taunt: TauntBroadcast }
+  | { type: 'cat/petted'; matchId: string; fromSlot: Slot }
   | { type: 'match/finished'; matchId: string; summary: MatchSummary; leaderboard: LeaderboardView }
   | { type: 'presence'; userId: string; online: boolean }
   | { type: 'nav/set'; nav: NavScreen }
@@ -363,6 +373,17 @@ export function appReducer(state: AppState, action: AppAction): AppState {
       });
       return { ...state, ...bubbles };
     }
+
+    case 'cat/petted':
+      if (state.match?.matchId !== action.matchId) return state;
+      return {
+        ...state,
+        catPet: {
+          seq: (state.catPet?.seq ?? 0) + 1,
+          matchId: action.matchId,
+          fromSlot: action.fromSlot,
+        },
+      };
 
     case 'match/finished': {
       const result: ResultInfo = {

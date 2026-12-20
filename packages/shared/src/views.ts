@@ -18,6 +18,7 @@ import type {
 } from '@golu/combat-engine';
 import type { DialogueLine } from './dialogue.js';
 import type { CatSkin } from './content/world.js';
+import type { Award, AwardStats } from './awards.js';
 
 export type Slot = 1 | 2;
 
@@ -68,6 +69,8 @@ export interface CombatantView {
   cooldowns: Partial<Record<ActionId, number>>;
   billiGuard: boolean;
   billiCompanion: boolean;
+  /** Overdrive is active this round (health <= 25% of max at round start; COMBAT_RULES §17.3). Server always sets it. */
+  overdrive?: boolean;
   /** Public passive progress (Heat / Charge / Souls in `stacks`). */
   passive: PlayerPassiveState;
   /** Prediction may be attached on rounds >= this value. */
@@ -113,6 +116,12 @@ export interface RoundResolutionView {
   dialogue: DialogueLine[];
 }
 
+/** Per-player match statistics behind the awards (COMBAT_RULES §17.5). Sent once a match is completed. */
+export interface PlayerMatchStats extends AwardStats {
+  damageReceived: number;
+  billiHealing: number;
+}
+
 export interface MatchView {
   matchId: string;
   status: MatchStatus;
@@ -149,6 +158,10 @@ export interface MatchView {
   yourTauntUsed: boolean;
   lastResolution: RoundResolutionView | null;
   outcome: MatchOutcomeView | null;
+  /** 0-3 awards, only for a completed match (empty otherwise). */
+  awards?: Award[];
+  /** Both players' final stats indexed by slot - 1; null until the match is completed. */
+  matchStats?: [PlayerMatchStats, PlayerMatchStats] | null;
   rematchOf: string | null;
   createdAt: string;
   startedAt: string | null;
@@ -164,6 +177,8 @@ export interface MatchSummaryPlayer {
   damageDealt: number;
   damageReceived: number;
   actionCounts: Partial<Record<ActionId, number>>;
+  /** Award metrics; null for matches whose final state is unavailable (older or abandoned matches). */
+  stats?: PlayerMatchStats | null;
 }
 
 export interface MatchSummary {
@@ -179,6 +194,8 @@ export interface MatchSummary {
   players: MatchSummaryPlayer[];
   /** Null for matches created before arenas existed (render as neutral). */
   arenaId: ArenaId | null;
+  /** 0-3 awards (empty for older matches that have no final stats). Server always sets it. */
+  awards?: Award[];
 }
 
 export interface MatchDetail extends MatchSummary {

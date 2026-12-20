@@ -2,13 +2,13 @@
  * <Arena>: lazy-loads Phaser (separate chunk) and drives it from authoritative props. If Phaser or
  * WebGL/canvas cannot start, a simple DOM arena takes over so the match stays playable.
  */
-import { useContext, useEffect, useRef, useState } from 'react';
+import { useContext, useEffect, useRef, useState, type RefObject } from 'react';
 import type { MatchView, RoundResolutionView, Slot } from '@golu/shared';
 import { AppContext } from '../app/context';
 import { CharacterArt } from '../ui/common/CharacterArt';
 import { sideOf, type Side } from './choreography';
 import { modelFromView } from './model';
-import type { ArenaController } from './types';
+import type { ArenaController, CatSide } from './types';
 import type { Insets, StageMode } from './stageFrame';
 
 export interface ArenaResolution {
@@ -35,6 +35,13 @@ export interface ArenaProps {
   /** CSS px the HUD / drawer cover on each edge of the arena (defaults: slim top bar only). */
   stageInsets?: Insets;
   onResolutionDone?: (seq: number) => void;
+  /**
+   * A Savita Billi was tapped/clicked (the arena already pets it: purr + hearts). Cosmetic only.
+   * Taps only reach the cats; everything else in the arena stays untouched.
+   */
+  onCatTap?: (side: CatSide) => void;
+  /** Receives the live controller (null until Phaser is ready), e.g. to call `petCat`. */
+  controllerOut?: RefObject<ArenaController | null>;
 }
 
 type Mode = 'loading' | 'phaser' | 'fallback';
@@ -47,6 +54,8 @@ export function Arena({
   stageMode,
   stageInsets,
   onResolutionDone,
+  onCatTap,
+  controllerOut,
 }: ArenaProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [mode, setMode] = useState<Mode>('loading');
@@ -57,12 +66,16 @@ export function Arena({
   const queueRef = useRef<Promise<void>>(Promise.resolve());
   const lastSeqRef = useRef<number>(resolution?.seq ?? 0);
   const doneRef = useRef(onResolutionDone);
+  const catTapRef = useRef(onCatTap);
+  const exposeRef = useRef(controllerOut);
   const audio = useContext(AppContext)?.audio ?? null;
   const audioRef = useRef(audio);
 
   useEffect(() => {
     viewRef.current = view;
     doneRef.current = onResolutionDone;
+    catTapRef.current = onCatTap;
+    exposeRef.current = controllerOut;
     audioRef.current = audio;
   });
 
@@ -81,6 +94,9 @@ export function Arena({
           onSfx: (id) => {
             audioRef.current?.playSfx(id);
           },
+          onCatTap: (side) => {
+            catTapRef.current?.(side);
+          },
         }),
       )
       .then((c) => {
@@ -90,6 +106,7 @@ export function Arena({
         }
         created = c;
         controllerRef.current = c;
+        if (exposeRef.current) exposeRef.current.current = c;
         c.setSnapshot(viewRef.current);
         setMode('phaser');
       })
@@ -100,6 +117,7 @@ export function Arena({
     return () => {
       cancelled = true;
       controllerRef.current = null;
+      if (exposeRef.current) exposeRef.current.current = null;
       created?.destroy();
     };
   }, []);
@@ -156,7 +174,12 @@ export function Arena({
     <div className="arena" data-testid="arena" data-mode={mode} data-stage={stageMode ?? 'auto'}>
       <div className="arena__canvas" ref={containerRef} aria-hidden={mode === 'fallback'} />
       {mode === 'fallback' && (
-        <ArenaFallback view={view} resolution={resolution} viewerSlot={viewerSlot} />
+        <ArenaFallback
+          view={view}
+          resolution={resolution}
+          viewerSlot={viewerSlot}
+          onCatTap={onCatTap}
+        />
       )}
       {mode === 'loading' && <div className="arena__loading">Loading arena…</div>}
     </div>
@@ -167,10 +190,12 @@ function ArenaFallback({
   view,
   resolution,
   viewerSlot,
+  onCatTap,
 }: {
   view: MatchView;
   resolution: ArenaResolution | null;
   viewerSlot: Slot;
+  onCatTap?: (side: CatSide) => void;
 }) {
   const model = modelFromView(view);
   const [clearedSeq, setClearedSeq] = useState(0);
@@ -215,7 +240,14 @@ function ArenaFallback({
               facing={side === 'left' ? 'right' : 'left'}
             />
             {m.billi && (
-              <span className="arena-fallback__billi" role="img" aria-label="Billi the cat">
+              <span
+                className="arena-fallback__billi"
+                role="img"
+                aria-label="Savita Billi the cat"
+                onClick={() => {
+                  onCatTap?.(side === 'left' ? 'self' : 'opponent');
+                }}
+              >
                 🐱
               </span>
             )}

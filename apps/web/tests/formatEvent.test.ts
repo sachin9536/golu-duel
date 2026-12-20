@@ -130,6 +130,7 @@ const SAMPLES: Record<CombatEventType, CombatEvent> = {
   ULTIMATE_READY: { type: 'ULTIMATE_READY', player: 0 },
   MATCH_ENDED: { type: 'MATCH_ENDED', outcome: { kind: 'win', winner: 1 } },
   ROUND_STARTED: { type: 'ROUND_STARTED', round: 3, manaGained: [2, 2] },
+  OVERDRIVE: { type: 'OVERDRIVE', player: 0, manaGained: 1, manaAfter: 5, round: 3 },
   HAZARD_WARNING: { type: 'HAZARD_WARNING', hazardId: 'eruption', onRound: 5 },
   HAZARD_TRIGGERED: {
     type: 'HAZARD_TRIGGERED',
@@ -179,12 +180,14 @@ describe('formatEvent', () => {
 
   it('shows Billi guard as a minus', () => {
     expect(formatModifier({ kind: 'flat', source: 'billi_guard', value: -6 })).toBe(
-      'Billi guard −6',
+      'Savita Billi guard −6',
     );
     expect(formatModifier({ kind: 'flat', source: 'billi_guard', value: 6 })).toBe(
-      'Billi guard −6',
+      'Savita Billi guard −6',
     );
-    expect(formatEvent(SAMPLES.BILLI_GUARD_CONSUMED, names).text).toContain('Billi guard −6');
+    expect(formatEvent(SAMPLES.BILLI_GUARD_CONSUMED, names).text).toContain(
+      'Savita Billi guard −6',
+    );
   });
 
   it('mentions Cursed when it halved a heal and marks bookkeeping lines minor', () => {
@@ -214,7 +217,8 @@ describe('formatEvent', () => {
       names,
     ).text;
     expect(wrong).toContain('it was Defence');
-    expect(wrong).toContain('round 4');
+    expect(wrong).toContain('nothing lost');
+    expect(wrong).not.toMatch(/round 4|off until/);
     expect(formatEvent(SAMPLES.DECOY_TRIGGERED, names).text).toContain('foiled Asha');
     expect(formatEvent(SAMPLES.FAKE_ULTIMATE_REVEALED, names).text).toContain('drained 2 mana');
     expect(formatEvent(SAMPLES.SPELL_REFLECTED, names).text).toContain('9 damage back');
@@ -250,5 +254,55 @@ describe('rules 2.1 log lines', () => {
         .text,
     ).toContain('Blizzard');
     expect(formatEvent({ type: 'SUDDEN_DEATH', round: 6 }, names).text).toContain('Sudden Death');
+  });
+});
+
+describe('rules 2.2 log lines', () => {
+  it('words every combo with its flat +5 and the combo name', () => {
+    for (const combo of ['melt', 'shock', 'overload', 'shatter', 'steam'] as const) {
+      const text = formatEvent(
+        { type: 'COMBO_TRIGGERED', attacker: 1, target: 0, combo, bonus: 5 },
+        names,
+      ).text;
+      expect(text.toLowerCase()).toContain(combo);
+      expect(text).toContain('+5');
+    }
+  });
+
+  it('words the Savita Billi slash outcomes and still reads old events', () => {
+    const base = { type: 'BILLI_SUMMONED', player: 0, outcome: 'heal_8' } as const;
+    const landed = formatEvent(
+      { ...base, baseDamage: 8, slash: 'landed', slashLanded: true, totalDamage: 8 },
+      names,
+    ).text;
+    expect(landed).toContain('Savita Billi');
+    expect(landed).toContain('slashes');
+    expect(landed).toContain('8 damage');
+    for (const slash of ['dodged', 'countered', 'reflected'] as const) {
+      const text = formatEvent(
+        { ...base, baseDamage: 8, slash, slashLanded: false, totalDamage: 0 },
+        names,
+      ).text;
+      expect(text).toContain(slash);
+    }
+    const old = formatEvent(base, names).text;
+    expect(old).toContain('heals 8');
+    expect(old).not.toMatch(/slash|undefined/);
+  });
+
+  it('words Overdrive and no longer mentions a guess surcharge or lockout', () => {
+    expect(formatEvent(SAMPLES.OVERDRIVE, names).text).toBe('Asha is in Overdrive (+1 mana)');
+    const spent = formatEvent(
+      {
+        type: 'MANA_SPENT',
+        player: 0,
+        actionId: 'fireball',
+        amount: 2,
+        predictionSurcharge: 0,
+        manaAfter: 3,
+      },
+      names,
+    ).text;
+    expect(spent).not.toMatch(/guess/);
   });
 });

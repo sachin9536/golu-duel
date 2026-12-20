@@ -8,6 +8,7 @@ import type {
   ActionId,
   BilliOutcome,
   CharacterId,
+  ComboId,
   Element,
   PassiveId,
   MatchMode,
@@ -16,7 +17,7 @@ import type {
   StatusId,
 } from './types.js';
 
-export const RULES_VERSION = '2.1.0';
+export const RULES_VERSION = '2.2.0';
 
 export const LIMITS = {
   maxHealth: 100,
@@ -44,12 +45,48 @@ export const MODES: Readonly<
 
 export const TURN_SECONDS_OPTIONS = [null, 30] as const;
 
-/** Element combo bonuses (COMBAT_RULES §16.4). */
-export const COMBOS = {
-  overload: { element: 'lightning', requires: 'burning', bonus: 4, removes: true },
-  shatter: { element: 'ice', requires: 'soaked', bonus: 4, removes: true },
-  steam: { element: 'water', requires: 'burning', bonus: 3, removes: true },
+/** Every element combo adds this flat bonus (COMBAT_RULES §17.1). */
+export const COMBO_BONUS = 5;
+
+/** Element combo bonuses (COMBAT_RULES §16.4, uniform +5 since §17.1). Each consumes the required status. */
+export const COMBOS: Readonly<
+  Record<
+    ComboId,
+    {
+      element: Element;
+      requires: StatusId;
+      bonus: number;
+      removes: true;
+      /** Restricts the combo to a single action (Melt is Fireball-only). */
+      onlyAction?: ActionId;
+    }
+  >
+> = {
+  melt: {
+    element: 'fire',
+    requires: 'frozen',
+    bonus: COMBO_BONUS,
+    removes: true,
+    onlyAction: 'fireball',
+  },
+  shock: { element: 'lightning', requires: 'soaked', bonus: COMBO_BONUS, removes: true },
+  overload: { element: 'lightning', requires: 'burning', bonus: COMBO_BONUS, removes: true },
+  shatter: { element: 'ice', requires: 'soaked', bonus: COMBO_BONUS, removes: true },
+  steam: { element: 'water', requires: 'burning', bonus: COMBO_BONUS, removes: true },
+};
+
+/** Evaluation order of combos (also the order of COMBO_TRIGGERED events for one hit). */
+export const COMBO_ORDER = ['melt', 'shock', 'overload', 'shatter', 'steam'] as const;
+
+/** Overdrive (COMBAT_RULES §17.3): low-health comeback mana. */
+export const OVERDRIVE = {
+  /** Active at the start of a round when health <= floor(maxHealth * healthFraction). */
+  healthFraction: 0.25,
+  bonusMana: 1,
 } as const;
+
+/** Slash of Savita Billi (COMBAT_RULES §17.4). */
+export const BILLI_SLASH_DAMAGE = 8;
 
 export interface StatusApplication {
   status: StatusId;
@@ -84,8 +121,6 @@ export interface ActionConfig {
   /** Shield granted to the caster in defensive setup. */
   shield: { amount: number; durationRounds: number; source: ShieldSource } | null;
   appliesStatus: StatusApplication | null;
-  /** Flat bonus damage against a Soaked target; consumes Soaked. */
-  soakedBonus: number;
   /** Removes the caster's own Burning (Water Surge). */
   cleansesCasterBurning: boolean;
   /** Mana stolen from the opponent if the attack resolves. */
@@ -108,7 +143,6 @@ const base = {
   selfHeal: 0,
   shield: null,
   appliesStatus: null,
-  soakedBonus: 0,
   cleansesCasterBurning: false,
   manaSteal: 0,
   signatureOf: null,
@@ -177,7 +211,6 @@ export const ACTIONS: Readonly<Record<ActionId, ActionConfig>> = {
     element: 'lightning',
     manaCost: 3,
     baseDamage: 20,
-    soakedBonus: 5,
   },
   shadow_drain: {
     ...base,
@@ -241,7 +274,6 @@ export const ACTIONS: Readonly<Record<ActionId, ActionConfig>> = {
     manaCost: 4,
     cooldown: 3,
     baseDamage: 22,
-    soakedBonus: 5,
     signatureOf: 'stormcaller',
   },
   soul_siphon: {
@@ -296,6 +328,12 @@ export const ACTIONS: Readonly<Record<ActionId, ActionConfig>> = {
     element: 'none',
     manaCost: 3,
     cooldown: 4,
+    // Savita Billi slashes the opponent (counterable, dodgeable, reflectable) and always buffs the owner.
+    // Category stays 'utility' for prediction purposes (COMBAT_RULES §17.4).
+    targetsOpponent: true,
+    counterable: true,
+    reflectable: true,
+    baseDamage: BILLI_SLASH_DAMAGE,
   },
   khushi_steal: {
     ...base,
@@ -366,7 +404,6 @@ export const ACTIONS: Readonly<Record<ActionId, ActionConfig>> = {
     id: 'thunder_god',
     element: 'lightning',
     baseDamage: 30,
-    soakedBonus: 8,
     signatureOf: 'stormcaller',
   },
   deaths_embrace: {
@@ -471,11 +508,12 @@ export const PASSIVES = {
 
 /** Prediction numbers (COMBAT_RULES §15.5). */
 export const PREDICTION = {
-  surcharge: 1,
-  manaReward: 2,
+  /** Free Read (§17.2): attaching a guess costs no extra mana. */
+  surcharge: 0,
+  manaReward: 1,
   chargeReward: 10,
-  /** After a wrong/foiled guess prediction is unavailable for this many rounds. */
-  lockoutRounds: 1,
+  /** No lockout after a wrong/foiled guess (§17.2). */
+  lockoutRounds: 0,
 } as const;
 
 /** Bluff numbers (COMBAT_RULES §15.6). */
@@ -488,8 +526,6 @@ export const BLUFFS = {
 } as const;
 
 export const INTERACTIONS = {
-  /** Fireball against a Frozen target: +25% and removes Frozen. */
-  fireballFrozenPercent: 0.25,
   /** Cursed halves the next heal. */
   curseHealMultiplier: 0.5,
   billiGuardReduction: 6,

@@ -5,13 +5,18 @@
  */
 import {
   MODES,
+  type MatchOutcome,
+  type MatchState,
   getActionAvailability,
   totalShield,
   type ArenaId,
   type PlayerState,
 } from '@golu/combat-engine';
 import {
+  computeAwards,
   selectAutoDialogue,
+  type Award,
+  type PlayerMatchStats,
   type CombatantView,
   type LobbyMatchSummary,
   type LobbyPlayer,
@@ -55,6 +60,7 @@ function combatantView(p: PlayerState): CombatantView {
     cooldowns: p.cooldowns,
     billiGuard: p.billiGuard,
     billiCompanion: p.billiCompanion,
+    overdrive: p.overdrive,
     passive: p.passive,
     predictionReadyOnRound: p.predictionReadyOnRound,
   };
@@ -96,12 +102,55 @@ function outcomeOf(bundle: MatchBundle): MatchOutcomeView | null {
   };
 }
 
+function toMatchStats(p: PlayerState): PlayerMatchStats {
+  const st = p.stats;
+  return {
+    damageDealt: st.damageDealt,
+    damageReceived: st.damageReceived,
+    damageBlocked: st.damageBlocked,
+    damageReflected: st.damageReflected,
+    manaStolen: st.manaStolen,
+    correctGuesses: st.correctGuesses,
+    billiSummons: st.billiSummons,
+    billiHealing: st.billiHealing,
+    defenceActionsPlayed: st.defenceActionsPlayed,
+    minHealthReached: st.minHealthReached,
+    overdriveRounds: st.overdriveRounds,
+  };
+}
+
+/** Final stats and awards of a completed match, from its persisted final state (no extra column needed). */
+function resultOf(
+  match: MatchBundle['match'],
+  players: readonly MatchPlayerRow[],
+): { stats: [PlayerMatchStats, PlayerMatchStats]; awards: Award[] } | null {
+  if (match.status !== 'completed' || match.stateJson === null) return null;
+  let state: MatchState;
+  try {
+    state = parseMatchState(match.stateJson);
+  } catch {
+    return null;
+  }
+  const stats: [PlayerMatchStats, PlayerMatchStats] = [
+    toMatchStats(state.players[0]),
+    toMatchStats(state.players[1]),
+  ];
+  const winner = players.find((p) => p.userId === match.winnerId);
+  const outcome: MatchOutcome | null = match.isDraw
+    ? { kind: 'draw' }
+    : winner
+      ? { kind: 'win', winner: winner.slot === 1 ? 0 : 1 }
+      : null;
+  return { stats, awards: computeAwards(stats, outcome) };
+}
+
 export function buildMatchView(bundle: MatchBundle, viewerId: string, ctx: ViewContext): MatchView {
   const { match, round } = bundle;
   const yourSlot = slotOf(bundle, viewerId);
   if (yourSlot === null) throw new Error('Viewer is not a participant');
   const state = match.stateJson === null ? null : parseMatchState(match.stateJson);
   const planning = match.status === 'active' && round?.phase === 'planning';
+  const result = resultOf(match, bundle.players);
 
   const playerView = (slot: Slot): MatchPlayerView | null => {
     const row: MatchPlayerRow | undefined = bundle.players.find((p) => p.slot === slot);
@@ -195,6 +244,8 @@ export function buildMatchView(bundle: MatchBundle, viewerId: string, ctx: ViewC
       ? toResolutionView(bundle.lastResolved.round, bundle.lastResolved.events)
       : null,
     outcome: outcomeOf(bundle),
+    awards: result?.awards ?? [],
+    matchStats: result?.stats ?? null,
     rematchOf: match.rematchOf,
     createdAt: match.createdAt.toISOString(),
     startedAt: match.startedAt?.toISOString() ?? null,
@@ -225,6 +276,7 @@ export function buildMatchSummary(
   allUsers: readonly UserInfo[],
 ): MatchSummary {
   const winner = players.find((p) => p.userId === match.winnerId);
+  const result = resultOf(match, players);
   const summaryPlayers: MatchSummaryPlayer[] = players.map((p) => ({
     slot: toSlot(p.slot),
     userId: p.userId,
@@ -234,6 +286,7 @@ export function buildMatchSummary(
     damageDealt: p.damageDealt,
     damageReceived: p.damageReceived,
     actionCounts: parseActionCounts(p.actionCounts),
+    stats: result?.stats[p.slot === 1 ? 0 : 1] ?? null,
   }));
   return {
     matchId: match.id,
@@ -253,6 +306,7 @@ export function buildMatchSummary(
     completedAt: match.completedAt?.toISOString() ?? null,
     players: summaryPlayers,
     arenaId: isArenaId(match.arenaId) ? match.arenaId : null,
+    awards: result?.awards ?? [],
   };
 }
 

@@ -492,7 +492,7 @@ describe('a 2.0 active match', () => {
     expect(await bob.submit(matchId, 1, 'dodge')).toMatchObject({ ok: true });
     await alice.waitFor('round:resolved');
     expect((await matchRow(matchId))?.stateJson).toMatchObject({
-      rulesVersion: '2.1.0',
+      rulesVersion: '2.2.0',
       options: { mode: 'standard', turnSeconds: null },
       maxHealth: 100,
       round: 2,

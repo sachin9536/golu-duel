@@ -36,6 +36,8 @@ export interface GameClient {
     prediction?: ActionCategory | null,
   ) => Promise<Reply<ActionAck>>;
   sendTaunt: (view: MatchView, taunt: TauntSendPayload['taunt']) => Promise<Reply<undefined>>;
+  /** Cosmetic "Pet Savita Billi": tells the opponent's screen (fire and forget; never affects combat). */
+  petCat: (matchId: string) => Promise<Reply<undefined>>;
   requestRematch: (matchId: string) => Promise<Reply<MatchView>>;
   forfeit: (matchId: string) => Promise<Reply<MatchView>>;
 }
@@ -274,6 +276,9 @@ export function createGameClient(deps: GameClientDeps): GameClient {
       dispatch({ type: 'taunt/received', taunt });
       void audio.playDialogue(taunt.audioAssetId);
     },
+    'cat:petted': ({ matchId, fromSlot }) => {
+      dispatch({ type: 'cat/petted', matchId, fromSlot });
+    },
     'match:finished': ({ matchId, summary, leaderboard }) => {
       dispatch({ type: 'match/finished', matchId, summary, leaderboard });
     },
@@ -385,6 +390,7 @@ export function createGameClient(deps: GameClientDeps): GameClient {
       call(() =>
         port.tauntSend({ matchId: view.matchId, round: view.round, taunt }).then(fromVoid),
       ),
+    petCat: (matchId) => call(() => port.catPet({ matchId }).then(fromVoid), true),
     requestRematch: (matchId) => callView(() => port.rematchRequest({ matchId })),
     forfeit: (matchId) => callView(() => port.matchForfeit({ matchId })),
   };

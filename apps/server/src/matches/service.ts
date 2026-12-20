@@ -42,6 +42,7 @@ import {
   type Slot,
   type TauntBroadcast,
   type TauntSendPayload,
+  type CatPetPayload,
 } from '@golu/shared';
 import type { Db } from '../db/client.js';
 import { matchEvents, matchPlayers, matchRounds, matches, playerTaunts } from '../db/schema.js';
@@ -121,11 +122,16 @@ function pickArena(): ArenaId {
   return arena;
 }
 
+/** Minimum time between two cosmetic cat pets from one user. */
+const CAT_PET_MIN_GAP_MS = 350;
+
 export class MatchService {
   private readonly db: Db;
   private readonly ctx: ViewContext;
   private readonly locks = new KeyedMutex();
   private readonly now: () => Date;
+  /** Last cosmetic cat pet per user (ms), for the rate limit. */
+  private readonly lastPet = new Map<string, number>();
 
   constructor(deps: MatchServiceDeps) {
     this.db = deps.db;
@@ -755,6 +761,36 @@ export class MatchService {
         effects: { out: [outbound.taunt(p.matchId, broadcast)] },
       };
     });
+  }
+
+  // ---------------------------------------------------------- pet the cat
+
+  /**
+   * Cosmetic "Pet Savita Billi": relays a tiny event to both players of an active match. It reads
+   * nothing but membership, writes nothing and never touches combat state. One pet per 350 ms.
+   */
+  async petCat(actor: Actor, p: CatPetPayload): Promise<Done<undefined>> {
+    const nowMs = Date.now();
+    const last = this.lastPet.get(actor.id);
+    if (last !== undefined && nowMs - last < CAT_PET_MIN_GAP_MS) {
+      throw new ServiceError('rate_limited', 'Easy, Savita Billi needs a breather');
+    }
+    this.lastPet.set(actor.id, nowMs);
+    const [match] = await this.db
+      .select({ status: matches.status })
+      .from(matches)
+      .where(eq(matches.id, p.matchId));
+    if (!match) throw new ServiceError('not_found', 'Match not found');
+    const players = await getPlayers(this.db, p.matchId);
+    const me = players.find((x) => x.userId === actor.id);
+    if (!me) throw new ServiceError('not_in_match', 'You are not in this match');
+    if (match.status !== 'active') throw new ServiceError('wrong_phase', 'Match is not active');
+    return {
+      data: undefined,
+      effects: {
+        out: [outbound.catPetted(p.matchId, { matchId: p.matchId, fromSlot: toSlot(me.slot) })],
+      },
+    };
   }
 
   // ------------------------------------------------------- forfeit/rematch

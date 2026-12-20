@@ -2,9 +2,10 @@ import '@fontsource/lilita-one/400.css';
 import '@fontsource/nunito/700.css';
 import '@fontsource/nunito/800.css';
 import '@fontsource/nunito/900.css';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { MatchView } from '@golu/shared';
 import { Arena } from '../../game/Arena';
+import type { ArenaController, CatSide } from '../../game/types';
 import { useApp, useClient } from '../../app/context';
 import { isEventRound } from '@golu/combat-engine';
 import { HAZARD_DISPLAY, ROUND_EVENT_DISPLAY, roundEventTitle } from '@golu/shared';
@@ -14,6 +15,9 @@ import { haptic } from '../../lib/haptics';
 import { Dialog } from '../common/Dialog';
 import { ActionPanel } from './ActionPanel';
 import { BannerHost } from './BannerHost';
+import { ClashBanner, PopHost, usePops } from './ClashReveal';
+import { clashDuration, clashFromEvents } from './clash';
+import { playCue } from './cues';
 import { CombatLog } from './CombatLog';
 import { DialogueBubbles } from './DialogueBubbles';
 import { HudCenter, HudFighter } from './Hud';
@@ -28,9 +32,10 @@ import '../../styles/battle-polish.css';
 import '../../styles/battle-polish2.css';
 import '../../styles/v2.css';
 import '../../styles/battle-mobile.css';
+import '../../styles/battle-v22.css';
 
 /** The HUD never lags the arena by more than this; then it snaps to the server view. */
-const MAX_ANIMATION_WAIT_MS = 8000;
+const MAX_ANIMATION_WAIT_MS = 10_000;
 
 /** The slim HUD bars cover the top of the stage; the drawer never overlaps it (the stage shrinks instead). */
 const STAGE_INSETS = { top: 58, right: 0, bottom: 0, left: 0 } as const;
@@ -98,7 +103,7 @@ function RotateHint() {
 }
 
 export function Battle({ view }: { view: MatchView }) {
-  const { state, dispatch, reducedMotion } = useApp();
+  const { state, dispatch, reducedMotion, audio } = useApp();
   const client = useClient();
   const [confirming, setConfirming] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -107,8 +112,31 @@ export function Battle({ view }: { view: MatchView }) {
   // While the arena plays a resolution the HUD keeps showing the previous view's numbers; the new
   // authoritative view is applied when the arena finishes (or after the cap), so bars drain right
   // after the impacts. Reduced motion shows the server view instantly.
+  //
+  // Clash reveal: when a resolution arrives both moves are shown as `P1 move VS P2 move` first. While
+  // that banner is up the arena gets neither the resolution nor the new view, and playback starts
+  // when it is gone. It ends by itself, and never outlives `animating` (a resync releases it).
+  const latest = state.latestResolution;
+  const [releasedSeq, setReleasedSeq] = useState(latest?.seq ?? 0);
+  const clashInfo = useMemo(
+    () => (latest ? clashFromEvents(latest.resolution.events) : null),
+    [latest],
+  );
+  const latestSeq = latest?.seq ?? 0;
+  const holding =
+    latest !== null && latestSeq !== releasedSeq && clashInfo !== null && state.animating;
+  useEffect(() => {
+    if (!holding) return undefined;
+    playCue(audio, 'card_flip');
+    const t = setTimeout(() => {
+      setReleasedSeq(latestSeq);
+    }, clashDuration(reducedMotion));
+    return () => {
+      clearTimeout(t);
+    };
+  }, [holding, latestSeq, audio, reducedMotion]);
   const [settled, setSettled] = useState(view);
-  const hold = state.animating && !reducedMotion;
+  const hold = (state.animating && !reducedMotion) || holding;
   if (!hold && settled !== view) setSettled(view);
   const hud = hold ? settled : view;
 
@@ -121,6 +149,29 @@ export function Battle({ view }: { view: MatchView }) {
     () => [view.players[0].displayName, view.players[1]?.displayName ?? 'Player 2'],
     [view.players],
   );
+
+  const pops = usePops(holding ? null : latest);
+
+  // Pet Savita Billi (cosmetic): your tap is shown at once and relayed; the opponent's pet arrives
+  // as a signal in app state and is shown on their cat.
+  const arenaRef = useRef<ArenaController | null>(null);
+  const matchId = view.matchId;
+  // The arena already pets the tapped cat itself; we only tell the opponent about our own cat.
+  const onCatTap = useCallback(
+    (side: CatSide) => {
+      if (side === 'self') void client.petCat(matchId);
+    },
+    [client, matchId],
+  );
+  const catPet = state.catPet;
+  const lastPetSeq = useRef(catPet?.seq ?? 0);
+  const mySlotNow = view.yourSlot;
+  useEffect(() => {
+    if (!catPet || catPet.seq === lastPetSeq.current) return;
+    lastPetSeq.current = catPet.seq;
+    // Your own pet is echoed back by the server; the arena already showed it.
+    if (catPet.fromSlot !== mySlotNow) arenaRef.current?.petCat?.('opponent');
+  }, [catPet, mySlotNow]);
 
   const phase = battlePhaseOf(view, state.animating);
   const planning = view.phase === 'planning' && view.status === 'active';
@@ -223,13 +274,15 @@ export function Battle({ view }: { view: MatchView }) {
     >
       <div className="bm-stage">
         <Arena
-          view={view}
+          view={holding ? settled : view}
           stageMode={stageModeOf(phase)}
           stageInsets={STAGE_INSETS}
-          resolution={state.latestResolution}
+          resolution={holding ? null : latest}
           viewerSlot={view.yourSlot}
           reducedMotion={reducedMotion}
           onResolutionDone={onResolutionDone}
+          onCatTap={onCatTap}
+          controllerOut={arenaRef}
         />
         <div className="bt-shade" aria-hidden="true" />
         <header className="bm-hud">
@@ -258,7 +311,17 @@ export function Battle({ view }: { view: MatchView }) {
             reducedMotion={reducedMotion}
           />
         </header>
-        <BannerHost banners={state.banners} onDone={onBannerDone} />
+        <BannerHost banners={state.banners} onDone={onBannerDone} paused={holding} />
+        {holding && (
+          <ClashBanner
+            key={latestSeq}
+            info={clashInfo}
+            names={names}
+            mySlot={view.yourSlot}
+            reducedMotion={reducedMotion}
+          />
+        )}
+        <PopHost pops={pops} names={names} mySlot={view.yourSlot} />
         <DialogueBubbles bubbles={state.bubbles} mySlot={view.yourSlot} onExpire={onExpire} />
         {!finished && phase === 'choose' && <RotateHint />}
       </div>

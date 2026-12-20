@@ -10,6 +10,7 @@
  * heuristic bots, not human players.
  */
 import {
+  previewAttack,
   ACTIONS,
   ACTION_CATEGORIES,
   ACTION_IDS,
@@ -120,16 +121,14 @@ function scoreAction(
     value += cfg.healOnHit * 0.5 + cfg.manaSteal * 2;
     if (cfg.appliesStatus !== null) value += 3;
     if (opp.health <= cfg.baseDamage) value += 25;
-    if (cfg.soakedBonus > 0 && opp.statuses.some((s) => s.id === 'soaked')) {
-      value += cfg.soakedBonus;
-    }
+    value += previewAttack(state, me, actionId)?.comboBonus ?? 0;
   }
   value += cfg.selfHeal * (1 + lowHealth) * (self.health < 85 ? 1 : 0.2);
   if (cfg.shield !== null) value += cfg.shield.amount * 0.6 * (0.4 + attackBelief);
   if (actionId === 'dodge') value += 16 * attackBelief;
   if (actionId === 'counterspell') value += 14 * attackBelief;
   if (actionId === 'spell_reflection') value += 15 * attackBelief;
-  if (actionId === 'billi_summon') value += 6;
+  if (actionId === 'billi_summon') value += 4;
   if (actionId === 'decoy_spell') value += 5;
   if (actionId === 'fake_ultimate') value += 8;
   if (actionId === 'khushi_steal') value += 4;

@@ -18,3 +18,4 @@ export {
 export { resolveRound } from './resolve.js';
 export { createSeededRandom, createRecordingRandom, createScriptedRandom } from './random.js';
 export { totalShield, hasStatus, getStatus } from './helpers.js';
+export { previewAttack, computeHit, type AttackPreview, type HitComputation } from './damage.js';

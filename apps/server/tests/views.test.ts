@@ -140,6 +140,7 @@ describe('buildMatchView', () => {
         'cooldowns',
         'health',
         'mana',
+        'overdrive',
         'passive',
         'predictionReadyOnRound',
         'shield',

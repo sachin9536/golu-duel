@@ -8,6 +8,13 @@ export interface ArenaSideModel {
   golden: boolean;
   billi: boolean;
   defeated: boolean;
+  /** Winner of a finished match (victory pose). */
+  victor: boolean;
+  /** Overdrive is active this round (rules 2.2.0): fiery aura. */
+  overdrive: boolean;
+  health: number;
+  /** This player has locked an action in for the round. */
+  locked: boolean;
   statuses: StatusId[];
   catSkin: CatSkin;
 }
@@ -42,6 +49,10 @@ export function modelFromView(view: MatchView): ArenaModel | null {
       defeated:
         outcome !== null &&
         (outcome.kind === 'draw' || (outcome.kind === 'win' && outcome.winnerSlot !== slot)),
+      victor: outcome !== null && outcome.kind === 'win' && outcome.winnerSlot === slot,
+      overdrive: c?.overdrive === true,
+      health: c?.health ?? 100,
+      locked: p.locked,
       catSkin: isCatSkin(p.catSkin) ? p.catSkin : DEFAULT_CAT_SKIN,
       statuses: c ? [...new Set(c.statuses.map((s) => s.id))] : [],
     };

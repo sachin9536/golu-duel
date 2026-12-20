@@ -27,6 +27,8 @@ export interface CatRig {
   mood: CatMood;
   zzz: Phaser.GameObjects.Text | null;
   blinkOffset: number;
+  /** Scene time (ms) until which the cat is being petted: eyes shut, purring squish. */
+  purrUntil: number;
 }
 
 export function buildCat(
@@ -171,6 +173,7 @@ export function buildCat(
     mood: 'awake',
     zzz: null,
     blinkOffset,
+    purrUntil: 0,
   };
 }
 
@@ -215,11 +218,14 @@ export function updateCat(rig: CatRig, timeMs: number, animate: boolean): void {
   );
   const breathe = animate ? Math.sin(t * (asleep ? 1.2 : 2.2)) * 0.02 : 0;
   const crouch = asleep ? 0.84 : rig.sad ? 0.9 : 1;
-  rig.body.setScale(1 / 2, (crouch + breathe) / 2);
+  const purring = timeMs < rig.purrUntil;
+  const purr = purring && animate ? Math.sin(t * 46) * 0.035 : 0;
+  rig.body.setScale((1 + purr * 0.6) / 2, (crouch + breathe - purr) / 2);
   const headDy = (1 - crouch - breathe) * 40;
   rig.eyesOpen.setY(headDy);
   rig.eyesClosed.setY(headDy);
   const closed =
+    purring ||
     asleep ||
     (sleepy && Math.sin(t * 1.6) > 0.2) ||
     (animate && isBlinking(timeMs, rig.blinkOffset));

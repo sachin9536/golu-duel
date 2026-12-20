@@ -224,7 +224,7 @@ export interface ComboVisual {
   text: string;
   color: string;
   stroke: string;
-  burst: 'explosion' | 'shards' | 'steam';
+  burst: 'explosion' | 'shards' | 'steam' | 'melt' | 'shock';
   tint: number;
   sfx: SfxId;
 }
@@ -232,6 +232,10 @@ export interface ComboVisual {
 const COMBO_VISUAL: Readonly<
   Record<ComboId, Pick<ComboVisual, 'stroke' | 'burst' | 'tint' | 'sfx'>>
 > = {
+  // Rules 2.2.0: melt (fire thaws ice: dripping meltwater) and shock (lightning on a soaked
+  // target: yellow arcs) have their own bursts; the sound still shares the overload crack.
+  melt: { stroke: '#5a2a00', burst: 'melt', tint: 0xff8a3d, sfx: 'combo_overload' },
+  shock: { stroke: '#5a4a00', burst: 'shock', tint: 0xffe94d, sfx: 'combo_overload' },
   overload: { stroke: '#5a2a00', burst: 'explosion', tint: 0xffb02e, sfx: 'combo_overload' },
   shatter: { stroke: '#0b3a52', burst: 'shards', tint: 0x9be7ff, sfx: 'combo_shatter' },
   steam: { stroke: '#2b3440', burst: 'steam', tint: 0xdfe8f2, sfx: 'combo_steam' },

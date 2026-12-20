@@ -66,7 +66,7 @@ test('(a) the arena name shows in character select and in battle', async () => {
   await expect(a.getByTestId('info-sheet')).toHaveCount(0);
 });
 
-test('(b)(c)(d) lock with a prediction: +1 mana, hidden from the opponent, outcome in the log', async () => {
+test('(b)(c)(d) lock with a free prediction (no surcharge), hidden from the opponent, outcome in the log', async () => {
   await expect(a.getByTestId('lock-in')).toBeVisible();
   const manaBefore = Number(await a.getByTestId('mana-1').textContent());
 
@@ -75,7 +75,8 @@ test('(b)(c)(d) lock with a prediction: +1 mana, hidden from the opponent, outco
   // The guess window opens after Lock In; Back returns to choosing without sending anything.
   await a.getByTestId('lock-in').click();
   await expect(a.getByTestId('prediction-picker')).toBeVisible();
-  await expect(a.getByTestId('prediction-status')).toContainText(`${base + 1} total`);
+  await expect(a.getByTestId('prediction-status')).toContainText('guessing is free');
+  await expect(a.getByTestId('prediction-reason')).toContainText('+1 mana');
   await a.getByTestId('guess-back').click();
   await expect(a.getByTestId('prediction-picker')).toHaveCount(0);
   await expect(a.getByTestId('own-locked')).toHaveCount(0);
@@ -86,9 +87,9 @@ test('(b)(c)(d) lock with a prediction: +1 mana, hidden from the opponent, outco
   // (c) B sees that A locked, and nothing about the guess.
   await expect(b.getByTestId('opponent-locked')).toBeVisible();
   await expect(b.getByTestId('own-prediction')).toHaveCount(0);
-  // The guess-ready state is public and lives in the info sheet.
+  // The Free Read rule lives in the info sheet (there is no lockout state any more).
   await b.getByTestId('info-button').click();
-  await expect(b.getByTestId('prediction-state-1')).toBeVisible();
+  await expect(b.getByTestId('info-free-read')).toBeVisible();
   await b.getByTestId('info-close').click();
   const bText = await b.evaluate(() => document.body.innerText);
   expect(bText).not.toMatch(/Your guess/i);
@@ -114,10 +115,10 @@ test('(b)(c)(d) lock with a prediction: +1 mana, hidden from the opponent, outco
     /Defence/,
   );
 
-  // The +1 surcharge was really spent: base + 1 out, +2 regeneration in, capped at 10.
+  // Free Read: a wrong guess costs nothing extra: only the card is paid, +2 regeneration in.
   await expect
     .poll(async () => Number(await a.getByTestId('mana-1').textContent()), { timeout: 15_000 })
-    .toBe(Math.min(10, manaBefore - (base + 1) + 2));
+    .toBe(Math.min(10, manaBefore - base + 2));
 });
 
 test('(f) the round 3 event banner appears after two quick rounds', async () => {
@@ -148,7 +149,14 @@ test('(e) settings: cat skin and master volume persist across reload', async () 
   await expect(a.getByTestId('settings-screen')).toBeVisible();
   await a.getByTestId('cat-skin-frost').click();
   await expect(a.getByTestId('settings-cat-skin')).toHaveAttribute('data-value', 'frost');
+  const volumeSaved = a.waitForResponse(
+    (r) =>
+      r.url().includes('/api/profile') &&
+      r.request().method() === 'PATCH' &&
+      (r.request().postData() ?? '').includes('masterVolume'),
+  );
   await a.getByTestId('settings-master-volume').fill('40');
+  await volumeSaved;
   await expect(a.getByTestId('settings-save-msg')).toHaveText('Saved');
 
   await a.reload();

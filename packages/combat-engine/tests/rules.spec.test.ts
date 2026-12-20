@@ -672,7 +672,7 @@ describe('Burning', () => {
     });
     const r = res(s, 'water_surge', 'billi_summon', createScriptedRandom([0]));
     expect(hasStatus(r.state.players[0], 'burning')).toBe(false);
-    expect(r.state.players[0].health).toBe(100);
+    expect(r.state.players[0].health).toBe(92); // no burn tick; Savita Billi's slash deals 8
     expect(getStatus(r.state.players[1], 'soaked')?.expiresAfterRound).toBe(3);
     expect(r.state.players[1].health).toBe(96); // 100 - 12 + 8
   });
@@ -1052,8 +1052,8 @@ describe('healing & lifesteal batch rules', () => {
       p1: { shields: [shield(16, 5)] },
     });
     const r = res(s, 'shadow_drain', 'billi_summon', createScriptedRandom([0]));
-    // heal 5: 90 -> 95. P1 shield 16 absorbs all 12 -> 4 left.
-    expect(r.state.players[0].health).toBe(95);
+    // heal 5: 90 -> 95, minus Savita Billi's 8 slash. P1 shield 16 absorbs all 12 -> 4 left.
+    expect(r.state.players[0].health).toBe(87);
     expect(r.state.players[1].health).toBe(100);
     expect(totalShield(r.state.players[1])).toBe(4);
   });
@@ -1233,7 +1233,15 @@ describe('Billi summon', () => {
     expect(r.state.players[0].health).toBe(58);
     expect(r.randomDraws).toEqual([0]);
     expect(evs(r, 'BILLI_SUMMONED')).toEqual([
-      { type: 'BILLI_SUMMONED', player: 0, outcome: 'heal_8' },
+      {
+        type: 'BILLI_SUMMONED',
+        player: 0,
+        outcome: 'heal_8',
+        baseDamage: 8,
+        slash: 'dodged',
+        slashLanded: false,
+        totalDamage: 0,
+      },
     ]);
     expect(r.state.players[0].mana).toBe(7);
     expect(r.state.players[0].cooldowns.billi_summon).toBe(6);

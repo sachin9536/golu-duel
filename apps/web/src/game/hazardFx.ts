@@ -457,6 +457,64 @@ export async function comboEffect(
       fx.ring(b.x, b.y, c.tint, 2.8, 460, { squash: 0.7 });
       ctx.shake(180, 0.01);
       break;
+    case 'melt':
+      fx.burst(b.x, b.y, {
+        tint: [0xfff06a, c.tint, 0xff5a1f],
+        count: 14,
+        speed: [60, 190],
+        life: 560,
+        scale: [1, 0],
+      });
+      fx.burst(b.x, b.y - 10, {
+        tex: TEX.drop,
+        tint: [0x9be7ff, 0xe0f7ff],
+        count: 12,
+        speed: [30, 140],
+        life: [700, 1000],
+        scale: [0.7, 0.3],
+        gravity: 380,
+        angle: [-150, -30],
+        blend: 'NORMAL',
+      });
+      fx.ring(b.x, ctx.groundY + 4, 0x9be7ff, 2.2, 520, { squash: 0.25, depth: 12 });
+      ctx.shake(160, 0.008);
+      break;
+    case 'shock': {
+      fx.burst(b.x, b.y, {
+        tex: TEX.spark,
+        tint: [0xffffff, c.tint, 0x7fd8ff],
+        count: 22,
+        speed: [120, 340],
+        life: 420,
+        scale: [0.9, 0],
+      });
+      fx.ring(b.x, b.y, c.tint, 3, 360);
+      const g = ctx.scene.add.graphics().setDepth(66);
+      for (let k = 0; k < 4; k += 1) {
+        const a = (k / 4) * Math.PI * 2 + 0.4;
+        let px = b.x;
+        let py = b.y;
+        g.lineStyle(3, k % 2 === 0 ? 0xffffff : c.tint, 1)
+          .beginPath()
+          .moveTo(px, py);
+        for (let j = 1; j <= 4; j += 1) {
+          px = b.x + Math.cos(a) * j * 22 + Math.sin(j * 9 + k * 3) * 8;
+          py = b.y + Math.sin(a) * j * 22 + Math.cos(j * 7 + k) * 8;
+          g.lineTo(px, py);
+        }
+        g.strokePath();
+      }
+      ctx.scene.tweens.add({
+        targets: g,
+        alpha: 0,
+        duration: 320,
+        onComplete: () => {
+          g.destroy();
+        },
+      });
+      ctx.shake(180, 0.01);
+      break;
+    }
     case 'steam':
       fx.burst(b.x, b.y + 20, {
         tint: [0xffffff, c.tint],

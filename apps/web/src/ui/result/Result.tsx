@@ -15,6 +15,7 @@ import { GameButton } from '../common/GameButton';
 import { Icon } from '../common/Icon';
 import { bluffsUsed, predictionStats } from '../battle/matchStats';
 import { describeOutcome } from './outcome';
+import { AwardsPanel } from './AwardsPanel';
 
 export function Result({ view }: { view: MatchView }) {
   const { state, dispatch, api } = useApp();
@@ -156,6 +157,12 @@ export function Result({ view }: { view: MatchView }) {
           );
         })}
       </div>
+
+      <AwardsPanel
+        awards={summary?.awards ?? view.awards}
+        names={names}
+        viewerSlot={view.yourSlot}
+      />
 
       <p className="result__meta" data-testid="result-meta">
         {summary

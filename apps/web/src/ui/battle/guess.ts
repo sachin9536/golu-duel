@@ -1,25 +1,19 @@
 /**
- * Guess ("prediction") eligibility. The guess window only opens after Lock In, and only when the
- * player can use it: not on lockout and able to pay the action's cost plus the surcharge.
+ * Free Read (COMBAT_RULES §17.2). After Lock In the guess window always opens: guessing costs no
+ * mana, a wrong guess costs nothing and there is no lockout, so there is no eligibility check any
+ * more. This is the one place for the player-facing wording; numbers come from the engine config
+ * and the real reward is whatever the resolution events say.
  */
 import { PREDICTION } from '@golu/combat-engine';
-import type { MatchView } from '@golu/shared';
-import { myPlayer } from '../../state/reducer';
+import { FREE_READ_DISPLAY } from '@golu/shared';
 
-export type GuessEligibility =
-  { offer: true; cost: number } | { offer: false; reason: 'cooldown' | 'mana'; toast: string };
-
-export function guessEligibility(view: MatchView, manaCost: number): GuessEligibility {
-  const combat = myPlayer(view)?.combat;
-  const readyOn = combat?.predictionReadyOnRound ?? 1;
-  if (readyOn > view.round)
-    return {
-      offer: false,
-      reason: 'cooldown',
-      toast: `Guess on cooldown, back in round ${readyOn}`,
-    };
-  const cost = manaCost + PREDICTION.surcharge;
-  if ((combat?.mana ?? 0) < cost)
-    return { offer: false, reason: 'mana', toast: 'Not enough mana to guess' };
-  return { offer: true, cost };
-}
+export const FREE_READ_COPY = {
+  name: FREE_READ_DISPLAY.name,
+  /** Subtitle of the guess window. */
+  status: (actionName: string): string =>
+    `Locking in ${actionName}. ${FREE_READ_DISPLAY.name}: guessing is free.`,
+  /** Reward line. */
+  reward: `Correct: +${PREDICTION.manaReward} mana, +${PREDICTION.chargeReward} ultimate charge. Wrong: nothing lost.`,
+  /** Info sheet paragraph. */
+  rule: `Guessing the opponent's move type is free. Correct: +${PREDICTION.manaReward} mana and +${PREDICTION.chargeReward} ultimate charge. Wrong: nothing is lost, and there is no lockout.`,
+} as const;

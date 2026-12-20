@@ -18,6 +18,7 @@ import type {
   RoundResolutionView,
   TauntBroadcast,
   PublicUser,
+  Slot,
 } from './views.js';
 import type { DialogueLine } from './dialogue.js';
 
@@ -30,6 +31,7 @@ export const CLIENT_EVENTS = {
   playerReady: 'player:ready',
   actionSubmit: 'action:submit',
   tauntSend: 'taunt:send',
+  catPet: 'cat:pet',
   rematchRequest: 'match:rematch-request',
   matchForfeit: 'match:forfeit',
   matchReconnect: 'match:reconnect',
@@ -45,6 +47,7 @@ export const SERVER_EVENTS = {
   roundResolved: 'round:resolved',
   dialogueTriggered: 'dialogue:triggered',
   tauntReceived: 'taunt:received',
+  catPetted: 'cat:petted',
   matchFinished: 'match:finished',
   playerDisconnected: 'player:disconnected',
   playerReconnected: 'player:reconnected',
@@ -103,6 +106,10 @@ export const TauntSendSchema = z
     ]),
   })
   .strict();
+
+/** Cosmetic "Pet Savita Billi": no combat or match-state effect. */
+export const CatPetSchema = z.object({ matchId }).strict();
+export type CatPetPayload = z.infer<typeof CatPetSchema>;
 
 export type MatchCreatePayload = z.infer<typeof MatchCreateSchema>;
 export type MatchOptionsPayload = z.infer<typeof MatchOptionsSchema>;
@@ -167,6 +174,7 @@ export interface ClientToServerEvents {
     ack: (res: AckResponse<ActionAck>) => void,
   ) => void;
   'taunt:send': (payload: TauntSendPayload, ack: (res: AckResponse) => void) => void;
+  'cat:pet': (payload: CatPetPayload, ack: (res: AckResponse) => void) => void;
   'match:rematch-request': (
     payload: MatchRefPayload,
     ack: (res: AckResponse<MatchView>) => void,
@@ -192,6 +200,8 @@ export interface ServerToClientEvents {
   }) => void;
   'dialogue:triggered': (payload: { matchId: string; round: number; line: DialogueLine }) => void;
   'taunt:received': (payload: TauntBroadcast) => void;
+  /** Cosmetic: `fromSlot` petted their own Savita Billi. Sent to both players of the match. */
+  'cat:petted': (payload: { matchId: string; fromSlot: Slot }) => void;
   'match:finished': (payload: {
     matchId: string;
     summary: MatchSummary;

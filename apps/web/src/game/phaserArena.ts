@@ -10,7 +10,7 @@ import { ARENA_H, ARENA_W, ArenaScene } from './arenaScene';
 import { resetSafeBand, setSafeBand } from './fxMath';
 import { themeFor } from './arenaThemes';
 import { DEFAULT_INSETS, stageFrame, type Insets, type StageMode } from './stageFrame';
-import type { ArenaController } from './types';
+import type { ArenaController, CatSide } from './types';
 
 const READY_TIMEOUT_MS = 5000;
 const FONT_TIMEOUT_MS = 1500;
@@ -30,6 +30,33 @@ async function loadDisplayFont(): Promise<void> {
 
 export { stageScale } from './stageFrame';
 
+function makeCatHit(kind: CatSide): HTMLButtonElement {
+  const b = document.createElement('button');
+  b.type = 'button';
+  b.tabIndex = -1;
+  b.className = 'arena__cat-hit';
+  b.dataset.testid = `cat-hit-${kind}`;
+  b.setAttribute(
+    'aria-label',
+    kind === 'self' ? 'Pet your Savita Billi' : "Pet your opponent's Savita Billi",
+  );
+  Object.assign(b.style, {
+    position: 'absolute',
+    display: 'none',
+    margin: '0',
+    padding: '0',
+    border: '0',
+    borderRadius: '50%',
+    background: 'transparent',
+    cursor: 'pointer',
+    outline: 'none',
+    zIndex: '3',
+    touchAction: 'manipulation',
+  });
+  b.style.setProperty('-webkit-tap-highlight-color', 'transparent');
+  return b;
+}
+
 export async function createArenaController(
   container: HTMLElement,
   opts: {
@@ -37,6 +64,8 @@ export async function createArenaController(
     stageMode?: StageMode | null;
     stageInsets?: Insets;
     onSfx?: (id: SfxId) => void;
+    /** A cat was tapped/clicked (it is petted too). Purely cosmetic. */
+    onCatTap?: (side: CatSide) => void;
   },
 ): Promise<ArenaController> {
   await loadDisplayFont();
@@ -139,7 +168,56 @@ export async function createArenaController(
   let pending = 0;
   let destroyed = false;
 
+  // Tap targets over the two cats (DOM, so the canvas stays input-free and touches elsewhere are
+  // untouched). They follow the cats every frame and are inert while a resolution plays.
+  const hitEls: Record<'left' | 'right', HTMLButtonElement> = {
+    left: makeCatHit('self'),
+    right: makeCatHit('opponent'),
+  };
+  const hitKey: Record<'left' | 'right', string> = { left: '', right: '' };
+  const syncHits = (): void => {
+    if (destroyed) return;
+    const kx = host.clientWidth / ARENA_W;
+    const ky = host.clientHeight / ARENA_H;
+    if (!(kx > 0) || !(ky > 0)) return;
+    for (const spot of scene.getCatSpots()) {
+      const size = Math.max(48, 74 * kx);
+      const key = spot.busy
+        ? 'off'
+        : [spot.x * kx, spot.y * ky, size].map((n) => String(Math.round(n))).join('/');
+      if (key === hitKey[spot.side]) continue;
+      hitKey[spot.side] = key;
+      const st = hitEls[spot.side].style;
+      if (spot.busy) {
+        st.display = 'none';
+        continue;
+      }
+      st.display = 'block';
+      st.width = `${String(size)}px`;
+      st.height = `${String(size)}px`;
+      st.left = `${String(Math.round(spot.x * kx - size / 2))}px`;
+      st.top = `${String(Math.round(spot.y * ky - size / 2))}px`;
+    }
+  };
+  const pet = (side: CatSide): void => {
+    scene.petCat(side === 'self' ? 'left' : 'right');
+  };
+  for (const side of ['left', 'right'] as const) {
+    const el = hitEls[side];
+    const kind: CatSide = side === 'left' ? 'self' : 'opponent';
+    el.addEventListener('click', () => {
+      el.blur();
+      pet(kind);
+      opts.onCatTap?.(kind);
+    });
+    host.appendChild(el);
+  }
+  game.events.on(Phaser.Core.Events.POST_STEP, syncHits);
+
   return {
+    petCat(side: CatSide): void {
+      if (!destroyed) pet(side);
+    },
     async playResolution(resolution: RoundResolutionView, viewerSlot: Slot): Promise<void> {
       // If we are falling behind (e.g. the tab was hidden), skip straight to the snapshot.
       if (destroyed || pending > 1) return;
@@ -181,6 +259,7 @@ export async function createArenaController(
       destroyed = true;
       observer?.disconnect();
       window.removeEventListener('orientationchange', onOrientation);
+      game.events.off(Phaser.Core.Events.POST_STEP, syncHits);
       resetSafeBand();
       game.destroy(true);
       host.remove();

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import type { ActionCategory, ActionId } from '@golu/combat-engine';
+import type { ActionCategory, ActionId, AttackPreview } from '@golu/combat-engine';
 import type { MatchView } from '@golu/shared';
 import { useApp, useClient } from '../../app/context';
 import { myPlayer } from '../../state/reducer';
@@ -8,8 +8,8 @@ import { playCue } from './cues';
 import { cssVars } from './cssVars';
 import { Sigil } from './Sigil';
 import { GuessModal } from './GuessModal';
-import { guessEligibility } from './guess';
 import { buildActionGroups, type ActionEntry } from './actions';
+import { previewAria, previewBadges, previewsForHand } from './preview';
 
 function isTypingTarget(t: EventTarget | null): boolean {
   return (
@@ -37,9 +37,12 @@ function Card({
   locked,
   enabled,
   have,
+  preview,
   onTap,
 }: {
   entry: ActionEntry;
+  /** Live effective damage for attack cards (null for everything else). */
+  preview: AttackPreview | null;
   have: number;
   shortcut: number;
   selected: boolean;
@@ -48,6 +51,7 @@ function Card({
   onTap: (entry: ActionEntry) => void;
 }) {
   const short = !entry.available && have < entry.costValue;
+  const badge = preview ? (previewBadges(preview)[0] ?? null) : null;
   return (
     <button
       type="button"
@@ -75,6 +79,30 @@ function Card({
           {entry.glyph}
         </span>
       </span>
+      {preview && (
+        <span
+          className={`bm-card__dmg${badge ? ` is-${badge.kind}` : ''}`}
+          data-testid={`preview-dmg-${entry.actionId}`}
+          data-damage={preview.damage}
+          aria-hidden="true"
+        >
+          {preview.damage}
+        </span>
+      )}
+      {badge && (
+        <span
+          className={`bm-card__boost bm-card__boost--${badge.kind}`}
+          data-testid={`preview-badge-${entry.actionId}`}
+          aria-hidden="true"
+        >
+          {badge.text}
+        </span>
+      )}
+      {preview && (
+        <span className="sr-only" data-testid={`preview-text-${entry.actionId}`}>
+          {previewAria(preview)}
+        </span>
+      )}
       <span className="bm-card__name">{entry.name}</span>
       <span className="sr-only">
         {entry.phrase !== null && entry.phrase !== entry.name ? `“${entry.phrase}”` : ''}
@@ -161,6 +189,15 @@ export function ActionPanel({
   const canChoose = planning && locked === null && !busy;
 
   const flat = useMemo(() => groups.flatMap((g) => g.entries), [groups]);
+  // Live damage for attack cards, from the public state (opponent statuses, arena, event, passives).
+  const previews = useMemo(
+    () =>
+      previewsForHand(
+        view,
+        flat.map((e) => e.actionId),
+      ),
+    [view, flat],
+  );
   const selectedEntry = flat.find((e) => e.actionId === selected) ?? null;
   const selectionValid = selectedEntry?.available === true;
   const guessEntry =
@@ -201,7 +238,7 @@ export function ActionPanel({
         key: contextKey,
         message:
           res.error.reason === 'prediction_unavailable'
-            ? 'Guessing is not available right now. Lock in without a guess.'
+            ? 'That guess could not be sent. Try again, or lock in without a guess.'
             : res.error.message,
       });
     }
@@ -210,25 +247,9 @@ export function ActionPanel({
   const lockIn = (): void => {
     if (!canChoose || !selectedEntry || !selectionValid || guessEntry !== null) return;
     audio.unlock();
-    const eligibility = guessEligibility(view, selectedEntry.manaCost);
-    if (eligibility.offer) {
-      playCue(audio, 'ui_click');
-      setGuessing({ key: contextKey, action: selectedEntry.actionId });
-      return;
-    }
-    // A brief toast through the banner queue (never overlapping other banners or the HUD).
-    dispatch({
-      type: 'banner/push',
-      banner: {
-        key: `g:${view.matchId}:${view.round}`,
-        kind: 'info',
-        glyph: '🎯',
-        text: eligibility.toast,
-        color: '#cdbdf2',
-        ms: 1900,
-      },
-    });
-    void submit(selectedEntry, null);
+    // Free Read: the guess window always opens (no cost, no lockout).
+    playCue(audio, 'ui_click');
+    setGuessing({ key: contextKey, action: selectedEntry.actionId });
   };
 
   // Optional keyboard enhancement: 1-9 selects, Enter locks in. Touch and mouse never need it.
@@ -275,7 +296,6 @@ export function ActionPanel({
     : selectedEntry
       ? `${selectedEntry.name}${costText}`
       : null;
-  const guessTotal = guessEntry ? guessEntry.manaCost + 1 : 0;
 
   return (
     <div
@@ -299,6 +319,16 @@ export function ActionPanel({
               <p className="bm-drawer__desc-phrase">“{focusEntry.phrase}”</p>
             )}
             <p className="bm-drawer__desc-text">{focusEntry.description}</p>
+            {previews[focusEntry.actionId] && (
+              <p className="bm-drawer__preview" data-testid="preview-detail">
+                <b>{previews[focusEntry.actionId]?.damage}</b> damage now
+                {previewBadges(previews[focusEntry.actionId] as AttackPreview).map((b) => (
+                  <span key={b.kind} className={`bm-drawer__tag bm-drawer__tag--${b.kind}`}>
+                    {b.label}
+                  </span>
+                ))}
+              </p>
+            )}
             {focusEntry.disabledReason !== null && (
               <p className="bm-drawer__reason">{focusEntry.disabledReason}</p>
             )}
@@ -329,6 +359,7 @@ export function ActionPanel({
                 have={
                   entry.isUltimateCost ? (me.combat?.ultimateCharge ?? 0) : (me.combat?.mana ?? 0)
                 }
+                preview={previews[entry.actionId] ?? null}
                 onTap={select}
               />
             ))}
@@ -372,7 +403,6 @@ export function ActionPanel({
         createPortal(
           <GuessModal
             actionName={guessEntry.name}
-            cost={guessTotal}
             busy={busy}
             onPick={(category) => {
               void submit(guessEntry, category);

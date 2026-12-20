@@ -15,6 +15,8 @@ import {
 import type { RoundResolutionView, Slot } from '@golu/shared';
 import type { SfxId } from '../audio/sfx';
 import { comboVisual, hazardHits, hazardVisual, type HazardHit } from './hazardSpec';
+import type { SlashOutcome } from './pawSlashSpec';
+import { isHeavyHit } from './soulSpec';
 
 export type Side = 'left' | 'right';
 export type VisualElement =
@@ -40,6 +42,8 @@ export type VisualStep =
       element: VisualElement;
       /** The server applied a Frozen/Soaked bonus modifier to this hit. */
       superEffective: boolean;
+      /** Banka Yadav, Savita Billi's paw, reflected damage or 20+ damage: a comic heavy reaction. */
+      heavy?: true;
     }
   | { kind: 'burn'; side: Side; damage: number }
   | { kind: 'shield'; side: Side; golden: boolean; earth: boolean; amount: number }
@@ -47,7 +51,9 @@ export type VisualStep =
   | { kind: 'dodge'; side: Side }
   | { kind: 'counter'; side: Side; cancelledSide: Side }
   | { kind: 'heal'; side: Side; amount: number; drainFrom: Side | null }
-  | { kind: 'billi'; side: Side }
+  /** Savita Billi; `slash` is absent for events of matches played before rules 2.2.0. */
+  | { kind: 'billi'; side: Side; slash?: SlashOutcome }
+  | { kind: 'overdrive'; side: Side }
   | { kind: 'coins'; from: Side; to: Side; amount: number }
   | { kind: 'banka_charge'; side: Side }
   | { kind: 'status'; side: Side; status: StatusId; applied: boolean }
@@ -204,20 +210,24 @@ export function stepsForEvents(
       case 'DODGE_WASTED':
         break;
       case 'COUNTERSPELL_SUCCESS':
-        push({
-          kind: 'projectile',
-          from: s(e.cancelledPlayer),
-          to: s(e.player),
-          element: elementOf(e.cancelledActionId),
-          big: false,
-          outcome: 'countered',
-        });
+        // Savita Billi's paw is the "projectile" of her own slash (see the billi step).
+        if (e.cancelledActionId !== 'billi_summon')
+          push({
+            kind: 'projectile',
+            from: s(e.cancelledPlayer),
+            to: s(e.player),
+            element: elementOf(e.cancelledActionId),
+            big: false,
+            outcome: 'countered',
+          });
         push(
           { kind: 'counter', side: s(e.player), cancelledSide: s(e.cancelledPlayer) },
           'counter',
         );
         break;
       case 'ATTACK_DODGED':
+        // The paw-slash plays the defender's dodge itself (the billi step).
+        if (e.actionId === 'billi_summon') break;
         if (!isCharacterUltimate(e.actionId))
           push({
             kind: 'projectile',
@@ -234,7 +244,7 @@ export function stepsForEvents(
         const element =
           e.actionId === 'spell_reflection' ? reflectedElement : elementOf(e.actionId);
         // Character ultimates fly their own strike inside the cinematic.
-        if (!isCharacterUltimate(e.actionId))
+        if (!isCharacterUltimate(e.actionId) && e.actionId !== 'billi_summon')
           push({
             kind: 'projectile',
             from: s(e.attacker),
@@ -254,6 +264,7 @@ export function stepsForEvents(
             superEffective: e.modifiers.some(
               (m) => m.source === 'frozen_bonus' || m.source === 'soaked_bonus',
             ),
+            ...(isHeavyHit(e.actionId, e.healthDamage) ? { heavy: true as const } : {}),
           },
           e.healthDamage === 0 && e.absorbedByShield > 0
             ? 'shield'
@@ -282,7 +293,10 @@ export function stepsForEvents(
           );
         break;
       case 'BILLI_SUMMONED':
-        push({ kind: 'billi', side: s(e.player) }, 'billi');
+        push({ kind: 'billi', side: s(e.player), ...(e.slash ? { slash: e.slash } : {}) }, 'billi');
+        break;
+      case 'OVERDRIVE':
+        push({ kind: 'overdrive', side: s(e.player) }, 'passive_proc');
         break;
       case 'MANA_STOLEN':
         push({ kind: 'coins', from: s(e.victim), to: s(e.thief), amount: e.amount }, 'coins');
@@ -400,6 +414,7 @@ export const STEP_DURATION_MS: Readonly<Record<VisualStep['kind'], number>> = {
   counter: 700,
   heal: 500,
   billi: 1100,
+  overdrive: 800,
   coins: 700,
   banka_charge: 2300,
   status: 300,
@@ -419,6 +434,14 @@ export const STEP_DURATION_MS: Readonly<Record<VisualStep['kind'], number>> = {
   hesitate: 600,
 };
 
+/** The paw-slash (rules 2.2.0) needs room to leap, claw and react; the old summon is shorter. */
+export const BILLI_SLASH_STEP_MS = 1500;
+
+export function stepDurationMs(step: VisualStep): number {
+  if (step.kind === 'billi' && step.slash) return BILLI_SLASH_STEP_MS;
+  return STEP_DURATION_MS[step.kind];
+}
+
 /** Steps of these kinds that sit next to each other happen at the same time. */
 const PARALLEL_KINDS: ReadonlySet<VisualStep['kind']> = new Set([
   'cast',
@@ -429,6 +452,7 @@ const PARALLEL_KINDS: ReadonlySet<VisualStep['kind']> = new Set([
   'event_effect',
   'prediction',
   'hesitate',
+  'overdrive',
 ]);
 
 export const MAX_PLAN_MS = 5500;
@@ -456,7 +480,7 @@ export function planResolution(
   let groupEnd = 0;
   let prevKind: VisualStep['kind'] | null = null;
   for (const { step, sfx } of raw) {
-    const dur = STEP_DURATION_MS[step.kind];
+    const dur = stepDurationMs(step);
     if (prevKind === step.kind && PARALLEL_KINDS.has(step.kind)) {
       groupEnd = Math.max(groupEnd, groupStart + dur);
       items.push({ step, startMs: groupStart, durationMs: dur, sfx });

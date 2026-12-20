@@ -13,6 +13,7 @@ import {
   INTERACTIONS,
   LIMITS,
   MODES,
+  OVERDRIVE,
   RULES_VERSION,
   buildLoadout,
   isValidLoadout,
@@ -35,6 +36,7 @@ import type {
   PlayerIndex,
   PlayerPassiveState,
   PlayerState,
+  PlayerStats,
   RandomSource,
   StatusId,
 } from './types.js';
@@ -62,12 +64,25 @@ export type MatchStateLike = Omit<
 };
 export type PlayerStateLike = Omit<
   PlayerState,
-  'passive' | 'predictionReadyOnRound' | 'loadout'
+  'passive' | 'predictionReadyOnRound' | 'loadout' | 'overdrive' | 'stats'
 > & {
+  overdrive?: boolean | undefined;
+  stats: Omit<PlayerStats, StatsAddedIn22> & Partial<Pick<PlayerStats, StatsAddedIn22>>;
   passive?: Partial<PlayerPassiveState> | undefined;
   predictionReadyOnRound?: number | undefined;
   loadout?: ActionId[] | undefined;
 };
+
+/** Stats introduced by rules 2.2.0; older persisted states lack them. */
+type StatsAddedIn22 =
+  | 'damageBlocked'
+  | 'damageReflected'
+  | 'correctGuesses'
+  | 'billiSummons'
+  | 'billiHealing'
+  | 'defenceActionsPlayed'
+  | 'minHealthReached'
+  | 'overdriveRounds';
 
 function createPassive(): PlayerPassiveState {
   return { stacks: 0, unbreakableUsed: false, elusiveRound: null };
@@ -94,8 +109,17 @@ function createPlayer(
     hasSuccessfulDodge: false,
     passive: createPassive(),
     predictionReadyOnRound: 1,
+    overdrive: false,
     loadout,
     stats: {
+      damageBlocked: 0,
+      damageReflected: 0,
+      correctGuesses: 0,
+      billiSummons: 0,
+      billiHealing: 0,
+      defenceActionsPlayed: 0,
+      minHealthReached: maxHealth,
+      overdriveRounds: 0,
       damageDealt: 0,
       damageReceived: 0,
       shieldAbsorbed: 0,
@@ -182,10 +206,38 @@ export function normalizeState(state: MatchStateLike): MatchState {
       unbreakableUsed: p.passive?.unbreakableUsed ?? defaults.unbreakableUsed,
       elusiveRound: p.passive?.elusiveRound ?? defaults.elusiveRound,
     };
+    const stats: PlayerStats = {
+      ...p.stats,
+      damageBlocked: p.stats.damageBlocked ?? p.stats.shieldAbsorbed,
+      damageReflected: p.stats.damageReflected ?? 0,
+      correctGuesses: p.stats.correctGuesses ?? 0,
+      billiSummons: p.stats.billiSummons ?? p.stats.actionCounts.billi_summon ?? 0,
+      billiHealing: p.stats.billiHealing ?? 0,
+      defenceActionsPlayed:
+        p.stats.defenceActionsPlayed ??
+        (
+          [
+            'stone_wall',
+            'dodge',
+            'counterspell',
+            'mountain_guard',
+            'lallu_defence',
+            'spell_reflection',
+          ] as const
+        ).reduce((n, id) => n + (p.stats.actionCounts[id] ?? 0), 0),
+      minHealthReached: p.stats.minHealthReached ?? p.health,
+      overdriveRounds: p.stats.overdriveRounds ?? 0,
+    };
     return {
       ...p,
       passive,
-      predictionReadyOnRound: p.predictionReadyOnRound ?? 1,
+      stats,
+      overdrive: p.overdrive ?? false,
+      // Free Read (§17.2): a lockout from an older state no longer applies.
+      predictionReadyOnRound:
+        copy.rulesVersion === RULES_VERSION
+          ? (p.predictionReadyOnRound ?? 1)
+          : Math.min(p.predictionReadyOnRound ?? 1, copy.round),
       loadout: p.loadout ?? [...ACTION_IDS],
     };
   }) as [PlayerState, PlayerState];
@@ -236,6 +288,8 @@ function triggerHazard(next: MatchState, rng: RandomSource, events: CombatEvent[
     p.health -= healthDamage;
     p.stats.damageReceived += healthDamage;
     p.stats.shieldAbsorbed += absorbed;
+    p.stats.damageBlocked += absorbed;
+    p.stats.minHealthReached = Math.min(p.stats.minHealthReached, p.health);
     return {
       player: p.index,
       damage,
@@ -320,6 +374,22 @@ export function startNextRound(
     gained[p.index] = p.mana - before;
   }
   const events: CombatEvent[] = [{ type: 'ROUND_STARTED', round: next.round, manaGained: gained }];
+  // Overdrive (§17.3): after the base regen and before any round event (Mana Storm).
+  const overdriveThreshold = Math.floor(next.maxHealth * OVERDRIVE.healthFraction);
+  for (const p of next.players) {
+    p.overdrive = p.health <= overdriveThreshold;
+    if (!p.overdrive) continue;
+    const before = p.mana;
+    p.mana = clamp(p.mana + OVERDRIVE.bonusMana, 0, LIMITS.maxMana);
+    p.stats.overdriveRounds += 1;
+    events.push({
+      type: 'OVERDRIVE',
+      player: p.index,
+      manaGained: p.mana - before,
+      manaAfter: p.mana,
+      round: next.round,
+    });
+  }
   const event = drawRoundEvent(next.round, rng);
   next.roundEvent = event;
   if (event !== null) {

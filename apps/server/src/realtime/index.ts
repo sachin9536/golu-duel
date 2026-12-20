@@ -6,6 +6,7 @@ import { Server, type Socket } from 'socket.io';
 import type { z } from 'zod';
 import {
   ActionSubmitSchema,
+  CatPetSchema,
   CharacterSelectSchema,
   EmptyPayloadSchema,
   MatchCreateSchema,
@@ -367,6 +368,10 @@ export function createRealtime(httpServer: HttpServer, deps: RealtimeDeps): Real
     socket.on(
       'taunt:send',
       handler(socket, TauntSendSchema, (a, p) => service.sendTaunt(a, p)),
+    );
+    socket.on(
+      'cat:pet',
+      handler(socket, CatPetSchema, (a, p) => service.petCat(a, p)),
     );
     socket.on(
       'match:rematch-request',

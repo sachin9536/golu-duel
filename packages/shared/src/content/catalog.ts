@@ -2,7 +2,7 @@
  * Display content for actions and characters. Balance numbers come from the engine config;
  * this file only holds names, descriptions and colours.
  */
-import { getActionCategory } from '@golu/combat-engine';
+import { BILLI_SLASH_DAMAGE, COMBO_BONUS, getActionCategory } from '@golu/combat-engine';
 import type { ActionCategory, ActionId, CharacterId, StatusId } from '@golu/combat-engine';
 
 export interface ActionDisplay {
@@ -21,8 +21,7 @@ const ACTION_DISPLAY_BASE: Readonly<Record<ActionId, Omit<ActionDisplay, 'catego
   fireball: {
     name: 'Fireball',
     phrase: null,
-    description:
-      '18 fire damage and applies Burning (3 damage at the end of the next 2 rounds). +25% vs Frozen and thaws them.',
+    description: `18 fire damage and applies Burning (3 damage at the end of the next 2 rounds). Melt: +${COMBO_BONUS} vs Frozen and thaws them.`,
     glyph: '🔥',
     color: '#ff7a2f',
   },
@@ -43,7 +42,7 @@ const ACTION_DISPLAY_BASE: Readonly<Record<ActionId, Omit<ActionDisplay, 'catego
   lightning_bolt: {
     name: 'Lightning Bolt',
     phrase: null,
-    description: '20 lightning damage; +5 against a Soaked target (consumes Soaked).',
+    description: `20 lightning damage. Shock: +${COMBO_BONUS} vs Soaked (consumes Soaked); Overload: +${COMBO_BONUS} vs Burning (consumes Burning).`,
     glyph: '⚡',
     color: '#ffe14d',
   },
@@ -94,7 +93,7 @@ const ACTION_DISPLAY_BASE: Readonly<Record<ActionId, Omit<ActionDisplay, 'catego
   chain_spark: {
     name: 'Chain Spark',
     phrase: null,
-    description: '22 lightning damage; +5 against Soaked (consumes Soaked). 3-round cooldown.',
+    description: `22 lightning damage. Shock: +${COMBO_BONUS} vs Soaked (consumes Soaked). 3-round cooldown.`,
     glyph: '🌩️',
     color: '#fff06a',
   },
@@ -127,10 +126,9 @@ const ACTION_DISPLAY_BASE: Readonly<Record<ActionId, Omit<ActionDisplay, 'catego
     color: '#ffd24a',
   },
   billi_summon: {
-    name: 'Billi Summon',
+    name: 'Savita Billi',
     phrase: 'bbby billi dila do',
-    description:
-      'A magical cat appears and does one random thing: heal 8, shield 10, or weaken the opponent’s next attack by 6. 4-round cooldown.',
+    description: `Savita Billi slashes the opponent for ${BILLI_SLASH_DAMAGE} damage (can be dodged, countered or reflected) and always gives you one random boon: heal 8, shield 10, or weaken the opponent’s next attack by 6. 4-round cooldown.`,
     glyph: '🐱',
     color: '#ffb3d9',
   },
@@ -153,7 +151,7 @@ const ACTION_DISPLAY_BASE: Readonly<Record<ActionId, Omit<ActionDisplay, 'catego
     name: 'Decoy Spell',
     phrase: null,
     description:
-      'A shimmering fake. Gain 8 shield for this round and the next. If the opponent tried a prediction this round, it fails. 2-round cooldown.',
+      'A shimmering fake. If the opponent tried a Free Read this round, the guess fails (even a right one) and you gain 8 shield for this round and the next. 2-round cooldown.',
     glyph: '🎭',
     color: '#d9a7ff',
   },
@@ -192,8 +190,7 @@ const ACTION_DISPLAY_BASE: Readonly<Record<ActionId, Omit<ActionDisplay, 'catego
   thunder_god: {
     name: 'Thunder God',
     phrase: null,
-    description:
-      'Stormcaller ultimate: 30 lightning damage, +8 against Soaked (consumes Soaked). Needs a full ultimate meter. Cannot be countered or reflected.',
+    description: `Stormcaller ultimate: 30 lightning damage, Shock +${COMBO_BONUS} against Soaked (consumes Soaked). Needs a full ultimate meter. Cannot be countered or reflected.`,
     glyph: '🌪️',
     color: '#ffe94d',
   },
@@ -326,17 +323,21 @@ export const STATUS_DISPLAY: Readonly<
     glyph: '🔥',
     description: 'Takes 3 damage at the end of each round.',
   },
-  soaked: { name: 'Soaked', glyph: '💧', description: 'Lightning deals +5 and removes Soaked.' },
+  soaked: {
+    name: 'Soaked',
+    glyph: '💧',
+    description: `Lightning (Shock) and Ice (Shatter) deal +${COMBO_BONUS} and remove Soaked.`,
+  },
   frozen: {
     name: 'Frozen',
     glyph: '🧊',
-    description: 'Cannot Dodge. Fireball deals +25% and thaws.',
+    description: `Cannot Dodge. Fireball (Melt) deals +${COMBO_BONUS} and thaws.`,
   },
   cursed: { name: 'Cursed', glyph: '🕯️', description: 'The next heal is halved.' },
 };
 
 export const BILLI_OUTCOME_DISPLAY = {
-  heal_8: 'Billi purrs and heals 8 health',
-  shield_10: 'Billi curls into a 10-point shield',
-  reduce_next_attack_6: 'Billi hisses: the opponent’s next attack is weakened by 6',
+  heal_8: 'Savita Billi purrs and heals 8 health',
+  shield_10: 'Savita Billi curls into a 10-point shield',
+  reduce_next_attack_6: 'Savita Billi hisses: the opponent’s next attack is weakened by 6',
 } as const;

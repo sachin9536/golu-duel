@@ -3,11 +3,11 @@
  * Pure: never mutates its inputs, never reads the clock or global randomness.
  */
 import { ARENAS, ROUND_EVENT_CONFIG } from './arenas.js';
+import { computeHit } from './damage.js';
 import {
   BILLI_OUTCOME_TABLE,
   BLUFFS,
   CHARACTERS,
-  COMBOS,
   INTERACTIONS,
   LIMITS,
   MODES,
@@ -49,6 +49,8 @@ import { CombatRuleError } from './types.js';
 import { getEffectiveManaCost, validateRoundAction } from './validation.js';
 
 const PLAYERS: readonly PlayerIndex[] = [0, 1];
+/** Widened so the (currently zero) lockout stays configurable without a lint-dead branch. */
+const LOCKOUT_ROUNDS: number = PREDICTION.lockoutRounds;
 
 interface PendingHeal {
   player: PlayerIndex;
@@ -86,11 +88,9 @@ interface Hit {
   base: number;
   modifiers: DamageModifier[];
   total: number;
-  consumeFrozen: boolean;
-  consumeSoaked: boolean;
-  /** Burning consumed by an Overload or Steam combo. */
-  consumeBurning: boolean;
-  combo: { id: ComboId; bonus: number } | null;
+  /** Target statuses consumed when the hit lands (combos). */
+  consumes: StatusId[];
+  combos: { id: ComboId; bonus: number }[];
   consumedGuard: boolean;
   healthDamage: number;
 }
@@ -160,7 +160,7 @@ export function resolveRound(
       p.ultimateCharge = clamp(p.ultimateCharge - cfg.chargeCost, 0, LIMITS.maxUltimateCharge);
       events.push({ type: 'ULTIMATE_SPENT', player: i, actionId: cfg.id, amount: cfg.chargeCost });
     }
-    const surcharge = preds[i] === null ? 0 : PREDICTION.surcharge;
+    const surcharge = preds[i] === null ? 0 : PREDICTION.surcharge; // Free Read: 0 since §17.2
     const amount = getEffectiveManaCost(snapshot, cfg.id) + surcharge;
     if (amount > 0) {
       p.mana = clamp(p.mana - amount, 0, LIMITS.maxMana);
@@ -175,10 +175,15 @@ export function resolveRound(
     }
     if (cfg.cooldown > 0) p.cooldowns[cfg.id] = R + cfg.cooldown + 1;
     incrementActionCount(p, ids[i]);
+    if (cfg.category === 'defence') p.stats.defenceActionsPlayed += 1;
   }
 
   // 4. Defensive setup: shields, dodge stance, Billi summon outcome, Decoy.
   const pendingHeals: PendingHeal[] = [];
+  const billiEvents: [
+    Extract<CombatEvent, { type: 'BILLI_SUMMONED' }> | null,
+    Extract<CombatEvent, { type: 'BILLI_SUMMONED' }> | null,
+  ] = [null, null];
   for (const i of PLAYERS) {
     const p = pl(i);
     const cfg = cfgs[i];
@@ -203,7 +208,19 @@ export function resolveRound(
       const outcome = BILLI_OUTCOME_TABLE[random.nextInt(BILLI_OUTCOME_TABLE.length)];
       if (!outcome) throw new CombatRuleError('invalid_state', 'Billi outcome table is empty');
       p.billiCompanion = true;
-      events.push({ type: 'BILLI_SUMMONED', player: i, outcome: outcome.id });
+      p.stats.billiSummons += 1;
+      // Slash fields are patched after the attack resolves (the buff below always applies).
+      const summoned: Extract<CombatEvent, { type: 'BILLI_SUMMONED' }> = {
+        type: 'BILLI_SUMMONED',
+        player: i,
+        outcome: outcome.id,
+        baseDamage: cfg.baseDamage,
+        slash: 'landed',
+        slashLanded: false,
+        totalDamage: 0,
+      };
+      billiEvents[i] = summoned;
+      events.push(summoned);
       if (outcome.shield)
         grantShield(i, outcome.shield.amount, outcome.shield.durationRounds, 'billi_summon');
       if (outcome.setsGuard) {
@@ -292,103 +309,32 @@ export function resolveRound(
       pl(i).passive.stacks = 0;
       passiveEvent(i, pid, 'stacks_spent', 0);
     }
-    if (!cfg.targetsOpponent || cancelled[i] || dodged[i]) continue;
-    resolved[i] = true;
+    if (!cfg.targetsOpponent) continue;
     const target = opponentOf(i);
-    const targetSnap = snapshot.players[target];
-    const modifiers: DamageModifier[] = [];
-    let consumeFrozen = false;
-    let consumeSoaked = false;
-    let consumeBurning = false;
-    let combo: { id: ComboId; bonus: number } | null = null;
-    if (cfg.id === 'fireball' && hasStatus(targetSnap, 'frozen')) {
-      modifiers.push({
-        kind: 'percent',
-        source: 'frozen_bonus',
-        value: INTERACTIONS.fireballFrozenPercent,
-      });
-      consumeFrozen = true;
-    }
-    if (cfg.soakedBonus > 0 && hasStatus(targetSnap, 'soaked')) {
-      modifiers.push({
-        kind: 'flat',
-        source: 'soaked_bonus',
-        value: cfg.soakedBonus + arena.soakedBonusExtra,
-      });
-      consumeSoaked = true;
-    }
-    for (const id of ['overload', 'shatter', 'steam'] as const) {
-      const c = COMBOS[id];
-      if (cfg.element !== c.element || !hasStatus(targetSnap, c.requires)) continue;
-      combo = { id, bonus: c.bonus };
-      modifiers.push({ kind: 'flat', source: 'combo', value: c.bonus });
-      if (c.requires === 'soaked') consumeSoaked = true;
-      else consumeBurning = true;
-    }
-    const arenaBonus = arena.elementDamage[cfg.element] ?? 0;
-    if (arenaBonus !== 0) modifiers.push({ kind: 'flat', source: 'arena', value: arenaBonus });
-    if (roundEvent?.id === 'elemental_surge' && roundEvent.element === cfg.element) {
-      modifiers.push({
-        kind: 'flat',
-        source: 'round_event',
-        value: ROUND_EVENT_CONFIG.surgeDamageBonus,
-      });
-    }
-    if (pid === 'rising_flames' && cfg.element === 'fire' && snapStacks(i) > 0) {
-      modifiers.push({
-        kind: 'flat',
-        source: 'rising_flames',
-        value: snapStacks(i) * PASSIVES.rising_flames.damagePerHeat,
-      });
-      passiveEvent(i, pid, 'bonus_applied', snapStacks(i));
-    }
-    if (pid === 'frozen_focus' && cfg.element === 'ice' && hasStatus(targetSnap, 'frozen')) {
-      modifiers.push({
-        kind: 'flat',
-        source: 'frozen_focus',
-        value: PASSIVES.frozen_focus.bonusVsFrozen,
-      });
-      passiveEvent(i, pid, 'bonus_applied', 0);
-    }
-    if (fullCharge[i]) {
-      modifiers.push({
-        kind: 'flat',
-        source: 'charged_energy',
-        value: PASSIVES.charged_energy.bonusAtFullCharge,
-      });
-      passiveEvent(i, pid, 'bonus_applied', PASSIVES.charged_energy.maxCharge);
-    }
-    if (pid === 'elusive_presence' && snapshot.players[i].passive.elusiveRound === R) {
-      modifiers.push({
-        kind: 'flat',
-        source: 'elusive',
-        value: PASSIVES.elusive_presence.attackBonus,
-      });
-      passiveEvent(i, pid, 'bonus_applied', 0);
-    }
     // Billi Guard may have been set this round in step 4 (COMBAT_RULES §14.6).
-    const consumedGuard = pl(target).billiGuard;
-    if (consumedGuard) {
-      modifiers.push({
-        kind: 'flat',
-        source: 'billi_guard',
-        value: -INTERACTIONS.billiGuardReduction,
-      });
+    const computed = computeHit(snapshot, i, cfg, pl(target).billiGuard);
+    if (cancelled[i] || dodged[i]) {
+      // Attack avoided: its would-be damage counts as blocked by the defender (§17.5).
+      pl(target).stats.damageBlocked += computed.total;
+      continue;
     }
-    const pct = modifiers.reduce((s, m) => (m.kind === 'percent' ? s + m.value : s), 0);
-    const flat = modifiers.reduce((s, m) => (m.kind === 'flat' ? s + m.value : s), 0);
-    const total = roundHalfUp(Math.max(0, cfg.baseDamage * (1 + pct) + flat));
+    resolved[i] = true;
+    for (const m of computed.modifiers) {
+      if (m.source === 'rising_flames') passiveEvent(i, pid, 'bonus_applied', snapStacks(i));
+      else if (m.source === 'frozen_focus') passiveEvent(i, pid, 'bonus_applied', 0);
+      else if (m.source === 'charged_energy')
+        passiveEvent(i, pid, 'bonus_applied', PASSIVES.charged_energy.maxCharge);
+      else if (m.source === 'elusive') passiveEvent(i, pid, 'bonus_applied', 0);
+    }
     hits.push({
       attacker: i,
       target,
-      base: cfg.baseDamage,
-      modifiers,
-      total,
-      consumeFrozen,
-      consumeSoaked,
-      consumeBurning,
-      combo,
-      consumedGuard,
+      base: computed.base,
+      modifiers: computed.modifiers,
+      total: computed.total,
+      consumes: computed.consumes,
+      combos: computed.combos,
+      consumedGuard: computed.consumedGuard,
       healthDamage: 0,
     });
   }
@@ -406,16 +352,17 @@ export function resolveRound(
     a.stats.damageDealt += healthDamage;
     t.stats.damageReceived += healthDamage;
     t.stats.shieldAbsorbed += absorbed;
+    t.stats.damageBlocked += absorbed;
     dealtThisRound[hit.attacker] += healthDamage;
     receivedThisRound[hit.target] += healthDamage;
     batchDamage[hit.target] += healthDamage;
-    if (hit.combo !== null) {
+    for (const combo of hit.combos) {
       events.push({
         type: 'COMBO_TRIGGERED',
         attacker: hit.attacker,
         target: hit.target,
-        combo: hit.combo.id,
-        bonus: hit.combo.bonus,
+        combo: combo.id,
+        bonus: combo.bonus,
       });
     }
     events.push({
@@ -438,9 +385,9 @@ export function resolveRound(
         reducedBy: INTERACTIONS.billiGuardReduction,
       });
     }
-    if (hit.consumeFrozen) removeStatus(t, 'frozen', 'consumed', events);
-    if (hit.consumeSoaked) removeStatus(t, 'soaked', 'consumed', events);
-    if (hit.consumeBurning) removeStatus(t, 'burning', 'consumed', events);
+    for (const status of ['frozen', 'soaked', 'burning'] as const) {
+      if (hit.consumes.includes(status)) removeStatus(t, status, 'consumed', events);
+    }
   }
   // Spell Reflection damage passes through shields.
   for (const i of PLAYERS) {
@@ -451,6 +398,7 @@ export function resolveRound(
     const healthDamage = Math.min(damage, Math.max(0, t.health));
     t.health -= damage;
     pl(i).stats.damageDealt += healthDamage;
+    pl(i).stats.damageReflected += healthDamage;
     t.stats.damageReceived += healthDamage;
     dealtThisRound[i] += healthDamage;
     receivedThisRound[attacker] += healthDamage;
@@ -467,6 +415,22 @@ export function resolveRound(
       healthDamage,
       healthAfter: Math.max(0, t.health),
     });
+  }
+
+  // Report what happened to each Savita Billi slash (the buff already applied).
+  for (const i of PLAYERS) {
+    const ev = billiEvents[i];
+    if (!ev) continue;
+    const landed = hits.find((h) => h.attacker === i);
+    if (landed) {
+      ev.slash = 'landed';
+      ev.slashLanded = true;
+      ev.totalDamage = landed.total;
+    } else if (dodged[i]) {
+      ev.slash = 'dodged';
+    } else {
+      ev.slash = reflectedDamage[opponentOf(i)] > 0 ? 'reflected' : 'countered';
+    }
   }
 
   // Passive progress after the damage batch: gains first, then losses.
@@ -541,6 +505,7 @@ export function resolveRound(
     const before = p.health;
     p.health = Math.min(maxHealth, p.health + amount);
     p.stats.healingDone += p.health - before;
+    if (heal.source === 'billi_summon') p.stats.billiHealing += p.health - before;
     events.push({
       type: 'HEALED',
       player: heal.player,
@@ -631,8 +596,9 @@ export function resolveRound(
       const before = pl(i).mana;
       pl(i).mana = clamp(before + PREDICTION.manaReward, 0, LIMITS.maxMana);
       manaGained = pl(i).mana - before;
-    } else {
-      pl(i).predictionReadyOnRound = R + 1 + PREDICTION.lockoutRounds;
+      pl(i).stats.correctGuesses += 1;
+    } else if (LOCKOUT_ROUNDS > 0) {
+      pl(i).predictionReadyOnRound = R + 1 + LOCKOUT_ROUNDS;
     }
     predictions[i] = { predicted, actual, correct, foiledByDecoy, manaGained };
   }
@@ -655,6 +621,7 @@ export function resolveRound(
     p.health = clamp(p.health - remaining, 0, maxHealth);
     p.stats.damageReceived += healthDamage;
     p.stats.shieldAbsorbed += absorbed;
+    p.stats.damageBlocked += absorbed;
     pl(burning.sourcePlayer).stats.damageDealt += healthDamage;
     receivedThisRound[i] += healthDamage;
     dealtThisRound[burning.sourcePlayer] += healthDamage;
@@ -743,6 +710,11 @@ export function resolveRound(
         readyOnRound: p.predictionReadyOnRound,
       });
     }
+  }
+
+  for (const i of PLAYERS) {
+    const p = pl(i);
+    p.stats.minHealthReached = Math.min(p.stats.minHealthReached, clamp(p.health, 0, maxHealth));
   }
 
   // 12. Win / draw after all simultaneous effects (§16.5: a first double knockout is sudden death).
